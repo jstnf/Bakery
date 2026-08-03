@@ -221,3 +221,92 @@ non-trivial `.mov` whose frames genuinely reflect on-device state changes
 (app content, Home Screen, blank launch screen, relaunched app) in the
 correct temporal order. Unlike rotation, headless recording on this build
 is trustworthy for observing app launch/behavior over time.
+
+## Parallel drive
+
+**Method:** `tests/parallel-smoke.sh <output-dir>` (per task-8 brief) drives
+all three farm devices — `farm-iphone`, `farm-ipad`, `farm-small` — **at the
+same time**: three `drive()` shell functions backgrounded together (`drive
+iphone & drive ipad & drive small & wait`), each launching the demo app
+(`dev.justinf.NotiWindowExample`), taking a `before` screenshot, reading its
+own `describe-ui` root frame, firing 20 `baguette tap` calls at
+`(rootw/2, rooth/4)` 0.2s apart, then taking an `after` screenshot. Because
+all three loops run concurrently and overlap in time, any gesture routed to
+the wrong device (cross-talk) would show up as a state change inexplicable
+by that device's own 20 taps. All six JPEGs were opened with the Read tool
+and visually inspected (not just diffed by size/hash).
+
+**Deviation from the brief's script:** none — the script in
+`tests/parallel-smoke.sh` matches the brief verbatim. The brief flagged a
+possible risk of `bc`/float handling on non-integer `describe-ui` values
+(seen previously in landscape mode, e.g. `184.90160183066362`); in practice
+all three devices report integer portrait root frames (`874`, `1376`,
+`844`), so `bc` division and the `${rootw%.*}` trims worked without
+incident — no fix was needed.
+
+**Run:** all three `done` lines appeared, with correct root sizes matching
+each device's known portrait dimensions, and no `baguette` errors
+(`{"ok":true,"action":"tap"}` for all 60 taps, 20 per device):
+
+```
+small done (root 390x844)
+iphone done (root 402x874)
+ipad done (root 1032x1376)
+```
+
+**Observed root frames (portrait, also useful as reference data):**
+
+| role   | root width | root height |
+|--------|-----------:|------------:|
+| iphone |        402 |         874 |
+| ipad   |       1032 |        1376 |
+| small  |        390 |         844 |
+
+**Per-device before → after (Read-tool visual inspection):**
+
+- **iphone**: before shows the clean "NotiWindow" list (Placement / Lifetime
+  / Manual dismissal / Custom content sections, taps land at y=874/4≈218pt,
+  which falls on the "Bottom toast" row). After shows the same list with a
+  green-checkmark toast banner reading **"Saved to your list"** anchored at
+  the bottom of the visible content, directly under "Dismiss everything" —
+  consistent with 20 repeated taps on "Bottom toast" cycling to that toast
+  message. No ipad- or small-only content (no "Second replaced it", no
+  larger-screen sections) appears.
+- **small**: before shows the same list layout as iphone (same demo, similar
+  screen size: root 390x844 vs iphone's 402x874, so y=844/4≈211pt also lands
+  on "Bottom toast"). After shows the identical **"Saved to your list"**
+  green-checkmark toast banner in the same relative position. Matches
+  iphone's own tap target, not ipad's — no cross-talk from ipad visible.
+- **ipad**: before shows the same list, but the larger screen (root
+  1032x1376) fits more sections on one page (Custom content, Environment
+  access, "The reason this library exists", Passthrough check are all
+  visible, unlike on iphone/small). y=1376/4=344pt lands lower in this
+  denser layout, on the "Replace the bottom toast" row. After shows a toast
+  reading **"Second replaced it"** — different text from iphone/small, but
+  explained entirely by ipad's own taller root frame landing on a different
+  row, not by any influence from the other two devices' gesture streams.
+
+**Solo re-run check (ipad):** because ipad was the one device that diverged
+in observed toast text, it was re-driven alone (terminate, launch, 20 taps
+at the same `rootw/2, rooth/4`, screenshot) *after* the concurrent run
+completed, to rule out the difference being a fluke of the parallel test
+rather than deterministic per-device behavior. Result: identical **"Second
+replaced it"** toast, in the same position. This confirms ipad's divergent
+result is fully explained by its own geometry (taller root → same relative
+y lands on a different row) and is reproducible in isolation — not an
+artifact of running concurrently with iphone/small.
+
+**Errors:** none. All 60 `baguette tap` invocations returned
+`{"ok":true,"action":"tap"}`; all three `drive()` backgrounded jobs printed
+their `done` line with the correct root size; no `baguette` or `xcrun
+simctl` stderr output was observed.
+
+**Verdict: NO-CROSS-TALK.** All three devices' after-states are fully
+explained by their own 20 center-upper taps and their own `describe-ui`
+root frame: iphone and small (near-identical portrait heights, 874pt and
+844pt) both land on the "Bottom toast" row and produce the same "Saved to
+your list" toast; ipad's taller root (1376pt) lands on a different row
+("Replace the bottom toast") in its denser page layout and produces a
+different but internally-explicable "Second replaced it" toast, reproduced
+identically in a solo re-run. No device shows content, toast text, or
+layout attributable to either of the other two devices' gesture streams.
