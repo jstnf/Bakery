@@ -14,6 +14,11 @@ You are validating {WHAT} on one simulator.
 - Do not run or probe `farm serve` / port 8421 — the web view is human-facing,
   and a responding server may belong to a different farm (device names collide
   across farms). Observe only via `baguette screenshot` / `describe-ui`.
+- For "nothing should happen" checks, first prove the same coordinates produce
+  an effect somewhere they should. A dropped tap is indistinguishable from a
+  correct no-op.
+- Swipes meant as drags: duration >= 1.0s. Below that a short swipe is
+  delivered as a tap.
 - Do not rotate the device. Post-rotation observation is untrustworthy on this
   build: screenshot dims don't swap and the describe-ui root frame is not a
   clean swap (both seen on iphone and ipad), and the one tap ever attempted
@@ -32,18 +37,30 @@ You are validating {WHAT} on one simulator.
    looks nothing like your device's expected portrait size means something is
    wrong (mid-boot, wrong frontmost app, a rotated device) — stop and report,
    do not tap.
-4. Gestures: `baguette tap|swipe|… --udid {UDID} --device-set … --x … --y … --width <rootW> --height <rootH>`.
-5. VERIFY EVERY TAP: screenshot (`baguette screenshot --udid {UDID} --device-set … --scale 2 -o f.jpg`),
-   Read it, confirm the expected state change BEFORE continuing. `{"ok":true}`
-   proves delivery, not effect. If a tap lands wrong: re-run describe-ui (the
-   view may have scrolled) and recalibrate on a target with an unmistakable
-   visual result.
+4. Taps: `farm tap {UDID} <x> <y>` — it works with raw UDIDs, snapshots the
+   a11y tree, taps, re-snapshots, prints what changed, and retries silent
+   drops. (`farm tap {ROLE} <x> <y>` targets the same single device and
+   additionally geometry-checks the root frame against {ROLE}'s known portrait
+   size before tapping — prefer it.) Exit 0 = observable change; exit 1 = no further a11y change, which
+   is NOT automatically a dropped tap (an idempotent control settles into
+   exit 1 after its first success) — read it against the screen state you
+   expect; exit 2 means STOP — your tree is untrustworthy, re-read and
+   re-verify before any conclusion.
+   Other gestures: `baguette swipe|… --udid {UDID} --device-set … --x … --y … --width <rootW> --height <rootH>`.
+5. VERIFY EVERY TAP: for anything `farm tap` cannot see (visual-only change,
+   or exit 1 you need to explain), screenshot (`baguette screenshot --udid
+   {UDID} --device-set … --scale 2 -o f.jpg`), Read it, confirm the expected
+   state change BEFORE continuing. `{"ok":true}` proves delivery, not effect.
+   If a tap lands wrong: re-run describe-ui (the view may have scrolled) and
+   recalibrate on a target with an unmistakable visual result.
 
 **Checks to perform:**
 {CHECKS — for each: the action, and the exact observable state change that counts as PASS}
 
 **Reporting:**
 - Per check: PASS / FAIL / COULD-NOT-TEST, with the evidence (what changed, which screenshot).
+- If `farm tap` exits 2 (geometry), report COULD-NOT-TEST for that check with
+  the observed root frame.
 - COULD-NOT-TEST is explicitly permitted and preferred over guessing. If your
   observations are inconsistent (screenshot vs describe-ui disagree, dims that
   don't match any orientation), say so and stop that check.

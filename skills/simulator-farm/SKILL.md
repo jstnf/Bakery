@@ -26,6 +26,12 @@ agents spend tokens driving and reading screens, not on device management.
 
 ## Driving rules (hard-won; do not relearn these on the farm's time)
 
+- **FIRST, before planning any check: do NOT rotate.** Post-rotation
+  observation is untrustworthy on this build, so no rotation-dependent check
+  can be reported PASS or FAIL — design the check around rotation from the
+  start (see `## Rotation` below for the full signature and for the software-
+  keyboard trigger to use instead). A full agent-pass was lost to discovering
+  this late.
 - Every command targets an explicit UDID. `--udid booted` does not exist here.
 - Every baguette call takes `--device-set "$HOME/Library/Developer/BaguetteFarm"`.
 - After a COLD `farm up` (devices freshly created), simctl reports `Booted`
@@ -37,9 +43,51 @@ agents spend tokens driving and reading screens, not on device management.
   — it dumps the FRONTMOST app, and stderr merged into stdout corrupts the JSON.
 - The root node's frame is the gesture coordinate space, in points. Read it
   fresh; do not reuse cached sizes or bezel/chrome numbers.
-- Verify EVERY tap: screenshot → Read → confirm the expected state change
-  before the next step. A correct coordinate transform does not guarantee a
-  correct landing; `{"ok":true}` proves delivery, not effect.
+- Verify EVERY tap: a correct coordinate transform does not guarantee a
+  correct landing, and `{"ok":true}` proves delivery, not effect. `farm tap`
+  (next bullet) does that verification for you; where it cannot see the change,
+  fall back to screenshot → Read → confirm before the next step.
+- Default tap procedure: `farm tap <role> <x> <y>` — it snapshots the a11y
+  tree, taps, re-snapshots, prints the changed nodes, and retries silent drops
+  (exit 0 change / 1 no-effect / 2 geometry-refused). Manual screenshot
+  verification remains for visual-only changes the a11y tree cannot see.
+  Exit 1 means "no further a11y change", NOT "dropped tap": idempotent
+  controls settle into exit 1 after their first success, so interpret it
+  against the screen state you expect rather than auto-classifying it as a
+  drop. (Pass the ROLE, not a raw UDID, whenever you can — the pre-tap
+  geometry gate that produces exit 2 only fires when `farm tap` knows which
+  device reference to check against.)
+- `{"ok":true}` means DELIVERED, not effected: a tap at a verified-correct
+  coordinate on a plain `List` button was observed producing no effect at all
+  with a success ack, then succeeding on retry in the same session. For checks
+  whose PASS is "nothing happens" (passthrough, opt-out toast, sub-threshold
+  swipe): prove the coordinates live FIRST — show the same point produces an
+  effect where it should — then run the no-op check; otherwise a dropped tap
+  is indistinguishable from a correct no-op.
+- "The harness is flaky" is an attractive explanation that can absorb genuine
+  product bugs, so when a no-effect tap repeats consistently at one target,
+  suspect the app's hit-testing before the harness and read the source (field
+  case: a full-width toast ignored taps on its empty area because SwiftUI does
+  not hit-test empty stack area — filed as harness flakiness for about a day).
+- A swipe that must register as a drag needs `duration >= 1.0` seconds: at
+  0.15–0.3 s a ~20 pt swipe was recognized as a TAP (fired `.onTapGesture`
+  instead of `DragGesture` on ipad → false FAIL).
+- Dimension-check EVERY describe-ui read against the device's expected
+  geometry, not just the first read. A targeted concurrency test (three
+  concurrent per-device loops × 300 sequential `describe-ui` calls = 900 total,
+  all three devices co-booted with the app frontmost) could not reproduce the
+  one field observation of a wrong-device tree: 0 mismatches, 0 wrong-device
+  frames, 0 failed calls. That does not exonerate the field observation — a
+  single occurrence in production is not falsified by 900 clean iterations on
+  a fresh, otherwise-idle farm — so keep the check; it is cheap insurance.
+- Resize checks: raise the SOFTWARE KEYBOARD instead of rotating — a genuine,
+  fully observable, reversible container-size change (measured: 301 pt on
+  iphone, 378 pt on ipad), unaffected by the rotation bug. Tap a text field to
+  raise; dismiss to restore.
+- SwiftUI content drawn by modifiers (e.g. `.background(...material, in:
+  Capsule())`) exposes NO a11y frame for the visible shape — only inner text.
+  To recover painted bounds, use the pixel-diff technique:
+  `references/pixel-diff-bounds.md`.
 - Evidence is an unambiguous state change (a label flips, a toast disappears),
   never "the screenshot looks right".
 - Token discipline: prefer `describe-ui` + jq filters over screenshots for
@@ -57,9 +105,20 @@ relative y lands on a different row) reproduced identically when re-run solo.
 Scope that result honestly: **touch gestures, screenshots, and `describe-ui`
 in parallel across distinct UDIDs are verified at tap-scale workloads.** It
 is a smoke-level result, not a proof for every gesture mix — long swipe
-sequences, `baguette input` streams, and recording under concurrency are
-untested. If you run a heavier mix in parallel and see anything anomalous,
-suspect the concurrency and re-run the device solo before reporting.
+sequences and `baguette input` streams are untested. If you run a heavier mix
+in parallel and see anything anomalous, suspect the concurrency and re-run the
+device solo before reporting.
+
+Recording under concurrency is **verified SAFE for exactly one shape: one
+recording + two tap-scale drive loops.** `simctl io recordVideo` ran on
+`farm-iphone` while `farm-ipad` and `farm-small` each took 30 verified `farm
+tap`s: zero geometry-refused taps, zero anomalies, and both driven devices
+kept producing real periodic effects for the full ~177 s the recorder was
+active; the movie itself was valid and temporally correct (app → terminate →
+Home Screen → relaunch → restored, in strict order). So an animation pass does
+NOT need to be serialized behind tap-driving agents. Beyond that shape —
+more than one simultaneous recording, or heavier gesture mixes under a
+recording — is still unverified.
 
 ## Rotation — DO NOT trust automated observation after rotating
 
@@ -145,5 +204,7 @@ separate CLI invocations add startup jitter that smears timing.
 ## Admin reference
 
 `farm up | status [--json] | udid <role> | install <.app> [role…] |
-launch <bundle-id> [role…] | terminate <bundle-id> [role…] | serve | down | reset`
+launch <bundle-id> [role…] | terminate <bundle-id> [role…] |
+tap <role|udid> <x> <y> [--retries N] [--duration s] |
+serve [--detach|--stop] | down | reset`
 — see `/Users/justin/dev/ios/Bakery/bin/farm`.
