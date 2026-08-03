@@ -120,7 +120,7 @@ cmd_serve() {
     if [ -f "$pidfile" ]; then
       local pid; pid=$(cat "$pidfile")
       if kill -0 "$pid" 2>/dev/null; then
-        kill "$pid"; rm -f "$pidfile"
+        kill "$pid" 2>/dev/null || true; rm -f "$pidfile"
         echo "farm: serve (pid $pid) stopped" >&2; exit 0
       fi
       rm -f "$pidfile"
@@ -176,7 +176,7 @@ cmd_serve() {
       fi
       sleep 0.5
     done
-    kill "$pid" 2>/dev/null; rm -f "$pidfile"
+    kill "$pid" 2>/dev/null || true; rm -f "$pidfile"
     echo "farm: detached serve did not answer within 10s — killed" >&2
     exit 1
   fi
