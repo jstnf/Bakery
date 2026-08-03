@@ -362,19 +362,23 @@ because 30 `farm tap` calls per device (each doing ~2 `describe-ui` round
 trips plus the tap itself) dominate wall time, not the 0.3s inter-tap
 sleep. The script's own `sheet.png` (`strip 0 6 0.5 8 150`, i.e. 0.0s–6.0s)
 therefore only captures the *idle* early portion of the recording — 13
-frames of the iphone app sitting statically on its "Passthrough check"
-section, no relaunch visible in that window. This is a latent bug in the
-brief's fixed frame-extraction range for a script whose actual runtime is
-dominated by tap-loop overhead, not a recording failure — flagging it
-rather than silently working around it, since a truthful verdict requires
-seeing the relaunch. To actually verify frames-in-order, a supplemental tail
+identical frames of the iphone app sitting statically at the **top of its
+list** (title "NotiWindow", then the "Placement" / "Keyboard" / "Lifetime"
+sections, "Manual dismissal" just entering at the bottom edge), no relaunch
+visible in that window. This is a latent bug in the brief's fixed
+frame-extraction range for a script whose actual runtime is dominated by
+tap-loop overhead, not a recording failure — flagging it rather than
+silently working around it, since a truthful verdict requires seeing the
+relaunch. To actually verify frames-in-order, a supplemental tail
 extraction was run (`strip 168 177 0.5 6 150`, 19 frames covering the last
 9s of the 177s recording): it shows, in strict temporal order, the iphone
-app static on "Passthrough check" (168.0s–174.5s, unchanged — expected,
-since no taps were ever sent to iphone) → a dimmed/grayed transitional frame
-(175.0s) → the **Home Screen** wallpaper (175.5s, confirming `terminate`
-landed) → a dimmed relaunching "NotiWindow" list (176.0s) → the app fully
-restored, scrolled back to the top of its list (176.5s–177.0s, confirming
+app static and **scrolled further down** than the default sheet, on its
+"Manual dismissal" / "Custom content" / "Environment access" / "Passthrough
+check" sections (168.0s–175.0s, unchanged — expected, since no taps were
+ever sent to iphone) → the **Home Screen** wallpaper (175.5s, confirming
+`terminate` landed) → a dimmed/grayed relaunching "NotiWindow" list (176.0s,
+back at the top of the list, loading state) → the app fully restored to
+normal brightness, still at the top of its list (176.5s–177.0s, confirming
 `launch` completed and settled). **Frames-in-order: yes**, confirmed via
 this tail extraction, not the default `sheet.png`.
 
