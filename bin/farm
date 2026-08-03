@@ -72,6 +72,7 @@ cmd_up() {
   mkdir -p "$FARM_SET"
   for role in "${ROLES[@]}"; do
     local u; u=$(ensure_created "$role")
+    [ -n "$u" ] || { echo "farm: failed to create $role" >&2; exit 1; }
     if [ "$(state_for "$role")" != "Booted" ]; then
       echo "booting $role (headless)…" >&2
       baguette boot --udid "$u" --device-set "$FARM_SET" >&2
@@ -87,6 +88,7 @@ cmd_up() {
 cmd_down() { simctl shutdown all; echo "farm shut down (devices kept)" >&2; }
 
 cmd_reset() {
+  mkdir -p "$FARM_SET"
   simctl shutdown all 2>/dev/null || true
   simctl delete all
   echo "farm set emptied" >&2
