@@ -159,3 +159,65 @@ map to real tap targets. Any skill or workflow that depends on
 observing/interacting with a farm device in landscape should not claim
 rotation support until this is fixed upstream in `baguette` (or worked around
 some other way) — restate this as UNTRUSTWORTHY, not "works with caveats."
+
+## Recording
+
+**Method:** Per task-7 brief Step 1, on `farm-iphone`
+(`29CABBE0-D1E8-4A01-8AA5-55B3D6B88929`, headless, `BaguetteFarm` device
+set): confirmed the device was portrait beforehand (screenshot dims
+1206x2622, matching the known-portrait dims from the Rotation section
+above, so no orientation fix was needed). Started `xcrun simctl io
+recordVideo --force --codec h264 a.mov` backgrounded, `sleep 1` to let
+recording spin up, `terminate` then `launch` of
+`dev.justinf.NotiWindowExample` (forcing a clean launch animation),
+`sleep 3` to run past the launch animation, then `kill -INT` on the
+recorder PID and `wait` for it to flush to disk.
+
+**Command run:**
+
+```
+SET="$HOME/Library/Developer/BaguetteFarm"
+U=$(bin/farm udid iphone); W=$(mktemp -d -t farmrec)
+xcrun simctl --set "$SET" io "$U" recordVideo --force --codec h264 "$W/a.mov" & REC=$!
+sleep 1
+xcrun simctl --set "$SET" terminate "$U" dev.justinf.NotiWindowExample 2>/dev/null || true
+xcrun simctl --set "$SET" launch "$U" dev.justinf.NotiWindowExample
+sleep 3
+kill -INT "$REC"; wait "$REC" 2>/dev/null || true
+```
+
+**Result:** `a.mov` written successfully, **1,539,116 bytes (~1.5 MB)** —
+well above the 100 KB "non-trivial" threshold from the brief, and not
+zero-byte/missing.
+
+**Contact sheet:** extracted with `extract-frames.swift ... strip 0 3 0.3 8
+150 sheet.png` (11 frames, 0.0s–3.0s at 0.3s steps, 8x2 grid — the last 5
+grid cells are unused/black because only 11 of 16 slots had frames, not a
+recording artifact). Copied to
+`recording-sheet.png` as evidence.
+
+**What the frames showed (Read tool, visual inspection):**
+
+- **0.00s–0.90s**: the app already on screen — a "NotiWindow" list view
+  (Placement / Lifetime / Manual dismissal / Custom content sections),
+  the pre-existing session running before `terminate` landed.
+- **1.20s**: the **Home Screen** — app icons on the wallpaper — captured
+  right after `terminate` killed the app.
+- **1.50s**: a **blank white screen** — the app's launch/splash state
+  mid-relaunch.
+- **1.80s–3.00s**: the app **back on screen** with its title bar
+  re-rendering ("NotiWindow" title, same section list), reflecting the
+  fresh `launch` and its animation settling.
+
+This is a genuine, temporally distinct sequence — app → home screen →
+blank launch screen → app again — that matches exactly what
+terminate+launch should produce. No frame is black throughout, frozen, or
+garbage/corrupted; each 0.3s step shows real, different on-screen content
+consistent with the actions being performed at that timestamp.
+
+**Verdict: WORKS.** `simctl io recordVideo` against a HEADLESS-booted
+device in the custom `BaguetteFarm` device set produces a valid,
+non-trivial `.mov` whose frames genuinely reflect on-device state changes
+(app content, Home Screen, blank launch screen, relaunched app) in the
+correct temporal order. Unlike rotation, headless recording on this build
+is trustworthy for observing app launch/behavior over time.
