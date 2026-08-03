@@ -81,6 +81,49 @@ cmd_up() {
 
 cmd_down() { simctl shutdown all; echo "farm shut down (devices kept)" >&2; }
 
+targets_from_args() {   # echoes roles; validates each
+  if [ $# -eq 0 ]; then echo "${ROLES[@]}"; else
+    for r in "$@"; do require_role "$r"; done; echo "$@"
+  fi
+}
+
+resolve_or_die() {
+  local u; u=$(udid_for "$1")
+  [ -n "$u" ] || { echo "farm: '$1' not created — run 'farm up'" >&2; exit 1; }
+  echo "$u"
+}
+
+cmd_install() {
+  [ $# -ge 1 ] || { echo "usage: farm install <path/to/.app> [role…]" >&2; exit 1; }
+  local app="$1"; shift
+  [ -d "$app" ] || { echo "farm: no .app bundle at '$app'" >&2; exit 1; }
+  local targets; targets=$(targets_from_args "$@")
+  for role in $targets; do
+    simctl install "$(resolve_or_die "$role")" "$app"
+    echo "installed on $role" >&2
+  done
+}
+
+cmd_launch() {
+  [ $# -ge 1 ] || { echo "usage: farm launch <bundle-id> [role…]" >&2; exit 1; }
+  local bundle="$1"; shift
+  local targets; targets=$(targets_from_args "$@")
+  for role in $targets; do
+    simctl launch "$(resolve_or_die "$role")" "$bundle" >&2
+    echo "launched on $role" >&2
+  done
+}
+
+cmd_terminate() {
+  [ $# -ge 1 ] || { echo "usage: farm terminate <bundle-id> [role…]" >&2; exit 1; }
+  local bundle="$1"; shift
+  local targets; targets=$(targets_from_args "$@")
+  for role in $targets; do
+    simctl terminate "$(resolve_or_die "$role")" "$bundle" 2>/dev/null || true
+    echo "terminated on $role" >&2
+  done
+}
+
 cmd_udid() {
   [ $# -eq 1 ] || { echo "usage: farm udid <role>" >&2; exit 1; }
   require_role "$1"
@@ -110,6 +153,9 @@ case "$cmd" in
   up)        cmd_up ;;
   status)    cmd_status "$@" ;;
   udid)      cmd_udid "$@" ;;
+  install)   cmd_install "$@" ;;
+  launch)    cmd_launch "$@" ;;
+  terminate) cmd_terminate "$@" ;;
   down)      cmd_down ;;
   *)         usage ;;
 esac
