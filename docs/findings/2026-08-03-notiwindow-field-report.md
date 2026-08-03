@@ -56,10 +56,20 @@ because the run was mid-flight and the guard held. It is worth a targeted concur
 
 ## P1 — Taps silently fail to register, with a success ack
 
-Observed repeatedly on `farm-small`, and independently on `farm-ipad`: a tap at a verified-
-correct coordinate produces **no effect at all**, then succeeds on retry in the same
-session, same coordinates. Seen on both a toast and a plain `List` button, so it is not
-specific to the app's custom hit-testing.
+Observed on `farm-small` and independently on `farm-ipad`: a tap at a verified-correct
+coordinate on a plain `List` button produces **no effect at all**, then succeeds on retry
+in the same session.
+
+> **Scope correction (added after physical-device testing).** An earlier draft also cited
+> taps on a *toast* doing nothing. That part was **a real bug in the app under test**, not
+> harness flakiness: the toast pill is full-width via a trailing `Spacer`, SwiftUI does not
+> hit-test empty stack area, and its background style adds no hit region — so taps in the
+> empty portion are genuinely ignored by the app. Confirmed by targeted reproduction
+> (3 taps + a 1.2 s swipe in the empty area: inert; one tap on the text: dismisses).
+>
+> Only the `List`-button case remains attributable to the harness. Flagged here because
+> "the harness is flaky" is an attractive explanation that can absorb genuine product bugs
+> — and did, for about a day.
 
 `{"ok":true}` means the gesture was *delivered*, not that anything *happened*.
 

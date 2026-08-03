@@ -310,3 +310,100 @@ your list" toast; ipad's taller root (1376pt) lands on a different row
 different but internally-explicable "Second replaced it" toast, reproduced
 identically in a solo re-run. No device shows content, toast text, or
 layout attributable to either of the other two devices' gesture streams.
+
+## describe-ui under concurrency (2026-08-03)
+
+Targeted repro of the field report's P0 (one observed wrong-device root frame).
+Method: 3 concurrent per-device loops × N sequential describe-ui calls, every
+root frame asserted against its device's portrait reference.
+
+`tests/describe-concurrency-smoke.sh 300` run against the live farm
+(`farm-iphone`/`farm-ipad`/`farm-small`, all `Booted`) with the demo app
+(`dev.justinf.NotiWindowExample`) launched frontmost on all three
+immediately before the run. 900 total `baguette describe-ui` calls (300 per
+device, three roles hammered concurrently via backgrounded shell loops,
+`wait`ed to completion). Wall time ~3 minutes.
+
+| role | iterations | mismatches | wrong-device frames | failed/empty calls |
+|---|---|---|---|---|
+| iphone | 300 | 0 | 0 | 0 |
+| ipad | 300 | 0 | 0 | 0 |
+| small | 300 | 0 | 0 | 0 |
+| **total** | **900** | **0** | **0** | **0** |
+
+`mismatches.log` was created and remained empty (0 bytes / 0 lines) for the
+entire run; every one of the 900 calls returned exactly its own device's
+reference frame (iphone 402x874, ipad 1032x1376, small 390x844) with no
+`CALL-FAILED` or `EMPTY` results.
+
+**Verdict: NOT-REPRODUCED (900 clean iterations).**
+The field observation stands as a rare event under this workload: 900
+concurrent describe-ui calls across three co-booted devices produced zero
+wrong-device frames, zero other-dimension mismatches, and zero call
+failures. This does not clear the field report — a single occurrence in
+production is not falsified by 900 clean iterations in a fresh, otherwise-
+idle farm — but it does mean the failure mode was not reproduced at this
+concurrency level and call rate. The every-read dimension check (asserting
+the returned frame against the target device's known geometry before
+trusting any coordinate derived from it) remains mandatory regardless.
+
+## Recording under concurrency (2026-08-03)
+
+Method: `tests/recording-concurrency-smoke.sh` runs `simctl io recordVideo`
+on `farm-iphone` while `farm-ipad` and `farm-small` each ran 30 verified
+taps (`bin/farm tap`, `--retries 1`, 0.3s spacing) concurrently, then
+relaunched the demo app on `farm-iphone` mid-recording before stopping the
+recorder. Script matches the brief verbatim (no deviation in Step 1).
+
+**Movie:** `rec.mov`, 15,865,246 bytes (~15.8 MB), well above the
+non-trivial threshold. Actual duration measured with `AVURLAsset`:
+**177.35s** — far longer than the brief's contact-sheet window anticipated,
+because 30 `farm tap` calls per device (each doing ~2 `describe-ui` round
+trips plus the tap itself) dominate wall time, not the 0.3s inter-tap
+sleep. The script's own `sheet.png` (`strip 0 6 0.5 8 150`, i.e. 0.0s–6.0s)
+therefore only captures the *idle* early portion of the recording — 13
+identical frames of the iphone app sitting statically at the **top of its
+list** (title "NotiWindow", then the "Placement" / "Keyboard" / "Lifetime"
+sections, "Manual dismissal" just entering at the bottom edge), no relaunch
+visible in that window. This is a latent bug in the brief's fixed
+frame-extraction range for a script whose actual runtime is dominated by
+tap-loop overhead, not a recording failure — flagging it rather than
+silently working around it, since a truthful verdict requires seeing the
+relaunch. To actually verify frames-in-order, a supplemental tail
+extraction was run (`strip 168 177 0.5 6 150`, 19 frames covering the last
+9s of the 177s recording): it shows, in strict temporal order, the iphone
+app static and **scrolled further down** than the default sheet, on its
+"Manual dismissal" / "Custom content" / "Environment access" / "Passthrough
+check" sections (168.0s–175.0s, unchanged — expected, since no taps were
+ever sent to iphone) → the **Home Screen** wallpaper (175.5s, confirming
+`terminate` landed) → a dimmed/grayed relaunching "NotiWindow" list (176.0s,
+back at the top of the list, loading state) → the app fully restored to
+normal brightness, still at the top of its list (176.5s–177.0s, confirming
+`launch` completed and settled). **Frames-in-order: yes**, confirmed via
+this tail extraction, not the default `sheet.png`.
+
+- **ipad taps:** 9/30 exit=0 (a11y change observed), 21/30 exit=1, 0/30
+  exit=2 (geometry-refused). No `CALL-FAILED` or other anomaly in
+  `taps-ipad.log`.
+- **small taps:** 5/30 exit=0, 25/30 exit=1, 0/30 exit=2. No anomalies in
+  `taps-small.log`.
+- Exit codes are interleaved (0s and 1s mixed throughout, not a single
+  settle-then-flatline pattern), consistent with a toggling/timed control
+  (the app has multiple "Undismissable for 3 seconds" and toast-replace
+  rows) rather than tap failure — each device kept producing real,
+  periodic observable effects for the full ~177s the recorder was active,
+  not just an initial ack. Zero geometry-refused across 60 taps on two
+  devices means there is **no red flag to cross-reference against the
+  Task 3 P0** from this run.
+
+**Verdict: SAFE** — `simctl io recordVideo` on one farm device does not
+degrade tap responsiveness on the other two concurrently-driven devices
+(zero geometry-refused, zero anomalies, periodic real acks/effects
+throughout the full recording) and itself produces a valid,
+temporally-correct movie (app → terminate → Home Screen → relaunch →
+restored, in strict order). This licenses recording an animation pass on
+one farm device concurrently with tap-driving agents on the other two.
+One caveat for future runs: don't trust the script's default `sheet.png`
+alone to confirm frame ordering when tap-loop overhead stretches the
+recording well past a few seconds — pull a tail-window contact sheet (as
+done here) sized to the recording's actual measured duration.
