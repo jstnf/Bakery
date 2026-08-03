@@ -86,7 +86,7 @@ One script, `bin/farm`, subcommand per admin task:
 | Command | Behavior |
 |---|---|
 | `farm up` | Create missing matrix devices, boot all headlessly (`baguette boot`). Idempotent — safe to run at any time. |
-| `farm status [--json]` | Per device: role, name, UDID, state, point-size (W×H), orientation. `--json` is the agent interface; compact. |
+| `farm status [--json]` | Per device: role, name, UDID, state, plus baguette version and device-set path. `--json` is the agent interface; compact. |
 | `farm udid <role>` | Print exactly one UDID. The token-cheapest primitive. |
 | `farm install <path/to/.app> [role…]` | `simctl --set … install` to all devices (default) or named roles. |
 | `farm launch <bundle-id> [role…]` | `simctl --set … launch` wrapper. |
@@ -99,10 +99,13 @@ Conventions: exit non-zero with a one-line error on failure; no output pollution
 (status/errors to stderr, data to stdout); every underlying call carries the device set;
 unknown roles are an error, never a fallback to "all".
 
-Point sizes reported by `farm status` come from `baguette chrome layout` (static
-DeviceKit data, works regardless of boot state) — e.g. iPhone 17 Pro `402×874`, iPad Pro
-13" `1032×1376` — because every baguette gesture must carry matching `width`/`height`.
-Agents still confirm at runtime against `describe-ui`'s root frame per the contract.
+`farm status` deliberately reports **no point-size and no orientation**. Baguette has no
+orientation getter, and `baguette chrome layout`'s static screen data (iPhone 17 Pro
+`400×872`) does not match the calibrated gesture coordinate space (`402×874` from
+`describe-ui`'s root frame — tap-verified 1:1 in the grounding session). Publishing
+near-miss numbers would be a trap. The coordinate space is always read at runtime from
+the agent's own `describe-ui` root frame, per the contract; orientation is inferred from
+that same frame.
 
 ## The `simulator-farm` skill
 
