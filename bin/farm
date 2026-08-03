@@ -1,0 +1,187 @@
+#!/bin/bash
+# farm — admin CLI for the Bakery simulator farm.
+# Every device lives in a dedicated CoreSimulator device set; nothing here
+# can touch the default Xcode simulators.
+set -euo pipefail
+
+FARM_SET="${FARM_DEVICE_SET:-$HOME/Library/Developer/BaguetteFarm}"
+RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-26-5"
+ROLES=(iphone ipad small)
+
+devicetype_for() {
+  case "$1" in
+    iphone) echo com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro ;;
+    ipad)   echo com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB ;;
+    small)  echo com.apple.CoreSimulator.SimDeviceType.iPhone-16e ;;
+    *)      return 1 ;;
+  esac
+}
+
+name_for() { echo "farm-$1"; }
+
+require_role() {
+  devicetype_for "$1" >/dev/null 2>&1 \
+    || { echo "farm: unknown role '$1' (roles: ${ROLES[*]})" >&2; exit 1; }
+}
+
+simctl() { xcrun simctl --set "$FARM_SET" "$@"; }
+
+udid_for() {
+  simctl list devices -j 2>/dev/null \
+    | jq -r --arg n "$(name_for "$1")" \
+        '[.devices[][] | select(.name == $n) | .udid] | first // empty'
+}
+
+state_for() {
+  simctl list devices -j 2>/dev/null \
+    | jq -r --arg n "$(name_for "$1")" \
+        '[.devices[][] | select(.name == $n) | .state] | first // empty'
+}
+
+ensure_created() {   # $1 = role → echoes udid
+  local u; u=$(udid_for "$1")
+  if [ -z "$u" ]; then
+    u=$(simctl create "$(name_for "$1")" "$(devicetype_for "$1")" "$RUNTIME")
+    echo "created $1 → $u" >&2
+  fi
+  echo "$u"
+}
+
+cmd_status() {
+  local ver; ver=$(baguette --version)
+  if [ "${1:-}" = "--json" ]; then
+    for role in "${ROLES[@]}"; do
+      jq -nc --arg role "$role" --arg name "$(name_for "$role")" \
+        --arg udid "$(udid_for "$role")" --arg state "$(state_for "$role")" \
+        '{role:$role, name:$name,
+          udid:(if $udid=="" then null else $udid end),
+          state:(if $state=="" then "missing" else $state end)}'
+    done | jq -sc --arg baguette "$ver" --arg set "$FARM_SET" \
+             '{baguette:$baguette, deviceSet:$set, devices:.}'
+  else
+    echo "baguette $ver — set: $FARM_SET"
+    for role in "${ROLES[@]}"; do
+      local u s; u=$(udid_for "$role"); s=$(state_for "$role")
+      printf '%-8s %-12s %-38s %s\n' \
+        "$role" "$(name_for "$role")" "${u:-—}" "${s:-missing}"
+    done
+  fi
+}
+
+cmd_up() {
+  mkdir -p "$FARM_SET"
+  for role in "${ROLES[@]}"; do
+    local u; u=$(ensure_created "$role")
+    [ -n "$u" ] || { echo "farm: failed to create $role" >&2; exit 1; }
+    if [ "$(state_for "$role")" != "Booted" ]; then
+      echo "booting $role (headless)…" >&2
+      baguette boot --udid "$u" --device-set "$FARM_SET" >&2
+    fi
+  done
+  if baguette lifetime 2>/dev/null | grep -q "shuts the device down"; then
+    echo "note: Simulator.app lifetime would shut devices down on quit;" >&2
+    echo "      run 'baguette lifetime --detach' (machine-wide) to keep the farm up." >&2
+  fi
+  cmd_status
+}
+
+cmd_down() { simctl shutdown all; echo "farm shut down (devices kept)" >&2; }
+
+cmd_reset() {
+  mkdir -p "$FARM_SET"
+  simctl shutdown all 2>/dev/null || true
+  simctl delete all
+  echo "farm set emptied" >&2
+  for role in "${ROLES[@]}"; do ensure_created "$role" >/dev/null; done
+  echo "matrix recreated (not booted — run 'farm up')" >&2
+}
+
+cmd_serve() {
+  local port="${FARM_PORT:-8421}"
+  echo "farm view: http://localhost:${port}/farm" >&2
+  exec baguette serve --device-set "$FARM_SET" --port "$port"
+}
+
+targets_from_args() {   # echoes roles; validates each
+  if [ $# -eq 0 ]; then echo "${ROLES[@]}"; else
+    for r in "$@"; do require_role "$r"; done; echo "$@"
+  fi
+}
+
+resolve_or_die() {
+  local u; u=$(udid_for "$1")
+  [ -n "$u" ] || { echo "farm: '$1' not created — run 'farm up'" >&2; exit 1; }
+  echo "$u"
+}
+
+cmd_install() {
+  [ $# -ge 1 ] || { echo "usage: farm install <path/to/.app> [role…]" >&2; exit 1; }
+  local app="$1"; shift
+  [ -d "$app" ] || { echo "farm: no .app bundle at '$app'" >&2; exit 1; }
+  local targets; targets=$(targets_from_args "$@")
+  for role in $targets; do
+    local u; u=$(resolve_or_die "$role")
+    simctl install "$u" "$app"
+    echo "installed on $role" >&2
+  done
+}
+
+cmd_launch() {
+  [ $# -ge 1 ] || { echo "usage: farm launch <bundle-id> [role…]" >&2; exit 1; }
+  local bundle="$1"; shift
+  local targets; targets=$(targets_from_args "$@")
+  for role in $targets; do
+    local u; u=$(resolve_or_die "$role")
+    simctl launch "$u" "$bundle" >&2
+    echo "launched on $role" >&2
+  done
+}
+
+cmd_terminate() {
+  [ $# -ge 1 ] || { echo "usage: farm terminate <bundle-id> [role…]" >&2; exit 1; }
+  local bundle="$1"; shift
+  local targets; targets=$(targets_from_args "$@")
+  for role in $targets; do
+    local u; u=$(resolve_or_die "$role")
+    simctl terminate "$u" "$bundle" 2>/dev/null || true
+    echo "terminated on $role" >&2
+  done
+}
+
+cmd_udid() {
+  [ $# -eq 1 ] || { echo "usage: farm udid <role>" >&2; exit 1; }
+  require_role "$1"
+  local u; u=$(udid_for "$1")
+  [ -n "$u" ] || { echo "farm: '$1' not created — run 'farm up'" >&2; exit 1; }
+  echo "$u"
+}
+
+usage() {
+  cat >&2 <<'EOF'
+usage: farm <command>
+  up                              create missing devices, boot all (headless, idempotent)
+  status [--json]                 per-role name/udid/state; --json for agents
+  udid <role>                     print one UDID (roles: iphone ipad small)
+  install <path/to/.app> [role…]  install to all farm devices, or named roles
+  launch <bundle-id> [role…]      launch app
+  terminate <bundle-id> [role…]   terminate app
+  serve                           single-window live view of all devices (blocks)
+  down                            shut down all farm devices (keeps them)
+  reset                           delete + recreate all farm devices (not booted)
+EOF
+  exit 1
+}
+
+cmd="${1:-}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+  up)        cmd_up ;;
+  status)    cmd_status "$@" ;;
+  udid)      cmd_udid "$@" ;;
+  install)   cmd_install "$@" ;;
+  launch)    cmd_launch "$@" ;;
+  terminate) cmd_terminate "$@" ;;
+  serve)     cmd_serve ;;
+  down)      cmd_down ;;
+  reset)     cmd_reset ;;
+  *)         usage ;;
+esac

@@ -1,0 +1,47 @@
+# Agent prompt contract — fill every {PLACEHOLDER}, trim nothing
+
+You are validating {WHAT} on one simulator.
+
+**Your device — the only one you may touch:**
+- Role: {ROLE}; UDID: {UDID}
+- Device set (required on every baguette call): `$HOME/Library/Developer/BaguetteFarm`
+- App: {BUNDLE_ID} (already installed)
+
+**Hard constraints:**
+- Only ever target UDID {UDID}. Never target `booted`, never another device.
+- No source edits, no xcodebuild, no git, no simctl create/delete/erase/shutdown.
+- Do not change `baguette lifetime` or any machine-wide setting.
+- Do not rotate the device. Post-rotation observation is untrustworthy on this
+  build: screenshot dims don't swap and the describe-ui root frame is not a
+  clean swap (both seen on iphone and ipad), and the one tap ever attempted
+  from a rotated tree — on iphone — did not land. If a check needs landscape,
+  report it COULD-NOT-TEST and say it needs human review in the farm view.
+
+**Procedure:**
+1. Launch: `xcrun simctl --set "$HOME/Library/Developer/BaguetteFarm" launch {UDID} {BUNDLE_ID}`; sleep 2.
+2. Read the UI: `baguette describe-ui --udid {UDID} --device-set "$HOME/Library/Developer/BaguetteFarm" 2>/dev/null`
+   (2>/dev/null is mandatory — stderr corrupts the JSON).
+3. Your coordinate space is the ROOT NODE's frame, in points. Confirm it
+   yourself; expected ≈ {EXPECTED_POINTS} but trust what you read, and re-read
+   if a tap lands wrong. Observed portrait root frames on this farm, for
+   sanity-checking only — never as a substitute for reading it:
+   `iphone` 402x874, `ipad` 1032x1376, `small` 390x844. A root frame that
+   looks nothing like your device's expected portrait size means something is
+   wrong (mid-boot, wrong frontmost app, a rotated device) — stop and report,
+   do not tap.
+4. Gestures: `baguette tap|swipe|… --udid {UDID} --device-set … --x … --y … --width <rootW> --height <rootH>`.
+5. VERIFY EVERY TAP: screenshot (`baguette screenshot --udid {UDID} --device-set … --scale 2 -o f.jpg`),
+   Read it, confirm the expected state change BEFORE continuing. `{"ok":true}`
+   proves delivery, not effect. If a tap lands wrong: re-run describe-ui (the
+   view may have scrolled) and recalibrate on a target with an unmistakable
+   visual result.
+
+**Checks to perform:**
+{CHECKS — for each: the action, and the exact observable state change that counts as PASS}
+
+**Reporting:**
+- Per check: PASS / FAIL / COULD-NOT-TEST, with the evidence (what changed, which screenshot).
+- COULD-NOT-TEST is explicitly permitted and preferred over guessing. If your
+  observations are inconsistent (screenshot vs describe-ui disagree, dims that
+  don't match any orientation), say so and stop that check.
+- Report facts you observed, not inferences about app design intent.
