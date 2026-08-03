@@ -38,6 +38,15 @@ state_for() {
         '[.devices[][] | select(.name == $n) | .state] | first // empty'
 }
 
+ensure_created() {   # $1 = role → echoes udid
+  local u; u=$(udid_for "$1")
+  if [ -z "$u" ]; then
+    u=$(simctl create "$(name_for "$1")" "$(devicetype_for "$1")" "$RUNTIME")
+    echo "created $1 → $u" >&2
+  fi
+  echo "$u"
+}
+
 cmd_status() {
   local ver; ver=$(baguette --version)
   if [ "${1:-}" = "--json" ]; then
@@ -62,11 +71,7 @@ cmd_status() {
 cmd_up() {
   mkdir -p "$FARM_SET"
   for role in "${ROLES[@]}"; do
-    local u; u=$(udid_for "$role")
-    if [ -z "$u" ]; then
-      u=$(simctl create "$(name_for "$role")" "$(devicetype_for "$role")" "$RUNTIME")
-      echo "created $role → $u" >&2
-    fi
+    local u; u=$(ensure_created "$role")
     if [ "$(state_for "$role")" != "Booted" ]; then
       echo "booting $role (headless)…" >&2
       baguette boot --udid "$u" --device-set "$FARM_SET" >&2
@@ -80,6 +85,14 @@ cmd_up() {
 }
 
 cmd_down() { simctl shutdown all; echo "farm shut down (devices kept)" >&2; }
+
+cmd_reset() {
+  simctl shutdown all 2>/dev/null || true
+  simctl delete all
+  echo "farm set emptied" >&2
+  for role in "${ROLES[@]}"; do ensure_created "$role" >/dev/null; done
+  echo "matrix recreated (not booted — run 'farm up')" >&2
+}
 
 cmd_serve() {
   local port="${FARM_PORT:-8421}"
@@ -167,5 +180,6 @@ case "$cmd" in
   terminate) cmd_terminate "$@" ;;
   serve)     cmd_serve ;;
   down)      cmd_down ;;
+  reset)     cmd_reset ;;
   *)         usage ;;
 esac
