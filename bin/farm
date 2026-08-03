@@ -81,6 +81,12 @@ cmd_up() {
 
 cmd_down() { simctl shutdown all; echo "farm shut down (devices kept)" >&2; }
 
+cmd_serve() {
+  local port="${FARM_PORT:-8421}"
+  echo "farm view: http://localhost:${port}/farm" >&2
+  exec baguette serve --device-set "$FARM_SET" --port "$port"
+}
+
 targets_from_args() {   # echoes roles; validates each
   if [ $# -eq 0 ]; then echo "${ROLES[@]}"; else
     for r in "$@"; do require_role "$r"; done; echo "$@"
@@ -159,6 +165,7 @@ case "$cmd" in
   install)   cmd_install "$@" ;;
   launch)    cmd_launch "$@" ;;
   terminate) cmd_terminate "$@" ;;
+  serve)     cmd_serve ;;
   down)      cmd_down ;;
   *)         usage ;;
 esac
