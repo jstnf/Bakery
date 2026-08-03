@@ -310,3 +310,39 @@ your list" toast; ipad's taller root (1376pt) lands on a different row
 different but internally-explicable "Second replaced it" toast, reproduced
 identically in a solo re-run. No device shows content, toast text, or
 layout attributable to either of the other two devices' gesture streams.
+
+## describe-ui under concurrency (2026-08-03)
+
+Targeted repro of the field report's P0 (one observed wrong-device root frame).
+Method: 3 concurrent per-device loops × N sequential describe-ui calls, every
+root frame asserted against its device's portrait reference.
+
+`tests/describe-concurrency-smoke.sh 300` run against the live farm
+(`farm-iphone`/`farm-ipad`/`farm-small`, all `Booted`) with the demo app
+(`dev.justinf.NotiWindowExample`) launched frontmost on all three
+immediately before the run. 900 total `baguette describe-ui` calls (300 per
+device, three roles hammered concurrently via backgrounded shell loops,
+`wait`ed to completion). Wall time ~3 minutes.
+
+| role | iterations | mismatches | wrong-device frames | failed/empty calls |
+|---|---|---|---|---|
+| iphone | 300 | 0 | 0 | 0 |
+| ipad | 300 | 0 | 0 | 0 |
+| small | 300 | 0 | 0 | 0 |
+| **total** | **900** | **0** | **0** | **0** |
+
+`mismatches.log` was created and remained empty (0 bytes / 0 lines) for the
+entire run; every one of the 900 calls returned exactly its own device's
+reference frame (iphone 402x874, ipad 1032x1376, small 390x844) with no
+`CALL-FAILED` or `EMPTY` results.
+
+**Verdict: NOT-REPRODUCED (900 clean iterations).**
+The field observation stands as a rare event under this workload: 900
+concurrent describe-ui calls across three co-booted devices produced zero
+wrong-device frames, zero other-dimension mismatches, and zero call
+failures. This does not clear the field report — a single occurrence in
+production is not falsified by 900 clean iterations in a fresh, otherwise-
+idle farm — but it does mean the failure mode was not reproduced at this
+concurrency level and call rate. The every-read dimension check (asserting
+the returned frame against the target device's known geometry before
+trusting any coordinate derived from it) remains mandatory regardless.
