@@ -23,3 +23,18 @@ Plan: docs/superpowers/plans/2026-08-03-farm-improvements.md
 - **Deferred to animation skill (not this cycle):** contact-sheet windows must
   be sized to the measured recording duration (T4 lesson) — belongs in
   inspecting-ios-simulator-animations, noted for a future pass.
+
+## Outcome
+
+All 6 tasks complete (11 commits, 3 fix rounds: T2 kill-guard under set -e,
+T4 contact-sheet description corrected from fresh image reads, T5 role-form
+directive folded mid-task). Final whole-branch review (most capable model):
+MERGE-READY, zero Critical, no blocking Important. Hardening follow-up noted
+for next cycle: normalize cmd_tap child-failure exits (unguarded pre-snapshot
+captures could pass through a child's raw exit code and collide with the
+documented 0/1/2 contract). Six deferred minors triaged fine-to-defer.
+
+Verdicts of record: describe-ui hammer NOT-REPRODUCED (0/900, idle-farm
+caveat); recording-under-concurrency SAFE (one recording + two tap-scale
+loops); field report corrected mid-cycle (toast no-tap = app bug; List-button
+case remains harness-attributable).
