@@ -108,7 +108,32 @@ cmd_reset() {
 }
 
 cmd_serve() {
-  local port="${FARM_PORT:-8421}"
+  local port="${FARM_PORT:-8421}" mode="fg" pidfile="$FARM_SET/.serve.pid"
+  case "${1:-}" in
+    --detach) mode="detach" ;;
+    --stop)   mode="stop" ;;
+    "")       ;;
+    *) echo "usage: farm serve [--detach|--stop]" >&2; exit 1 ;;
+  esac
+
+  if [ "$mode" = "stop" ]; then
+    if [ -f "$pidfile" ]; then
+      local pid; pid=$(cat "$pidfile")
+      if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid"; rm -f "$pidfile"
+        echo "farm: serve (pid $pid) stopped" >&2; exit 0
+      fi
+      rm -f "$pidfile"
+      echo "farm: removed stale pidfile (pid $pid not running)" >&2; exit 0
+    fi
+    if lsof -ti ":${port}" >/dev/null 2>&1; then
+      echo "farm: no pidfile; port ${port} held by pid $(lsof -ti ":${port}" | head -1) (not started with --detach?)" >&2
+    else
+      echo "farm: no pidfile and port ${port} is free — nothing to stop" >&2
+    fi
+    exit 1
+  fi
+
   # Pre-flight: device names collide across farms by design, so a healthy
   # server on this port is NOT proof it serves THIS farm — only UDIDs are.
   local server_json
@@ -137,6 +162,25 @@ cmd_serve() {
     echo "      To serve this farm elsewhere: FARM_PORT=$((port + 1)) farm serve" >&2
     exit 1
   fi
+
+  if [ "$mode" = "detach" ]; then
+    nohup baguette serve --device-set "$FARM_SET" --port "$port" >/dev/null 2>&1 &
+    local pid=$!
+    disown
+    echo "$pid" > "$pidfile"
+    local i
+    for i in $(seq 1 20); do
+      if curl -sf --max-time 1 "http://localhost:${port}/simulators.json" >/dev/null; then
+        echo "farm view: http://localhost:${port}/farm (pid $pid, detached)" >&2
+        exit 0
+      fi
+      sleep 0.5
+    done
+    kill "$pid" 2>/dev/null; rm -f "$pidfile"
+    echo "farm: detached serve did not answer within 10s — killed" >&2
+    exit 1
+  fi
+
   echo "farm view: http://localhost:${port}/farm" >&2
   exec baguette serve --device-set "$FARM_SET" --port "$port"
 }
@@ -273,7 +317,7 @@ usage: farm <command>
   launch <bundle-id> [role…]      launch app
   terminate <bundle-id> [role…]   terminate app
   tap <role|udid> <x> <y> [--retries N]  verified tap: a11y diff on stdout, exit 0=change 1=no-effect 2=geometry-refused
-  serve                           single-window live view of all devices (blocks)
+  serve [--detach|--stop]         single-window live view; --detach survives the shell, --stop kills it
   down                            shut down all farm devices (keeps them)
   reset                           delete + recreate all farm devices (not booted)
 EOF
@@ -289,7 +333,7 @@ case "$cmd" in
   launch)    cmd_launch "$@" ;;
   terminate) cmd_terminate "$@" ;;
   tap)       cmd_tap "$@" ;;
-  serve)     cmd_serve ;;
+  serve)     cmd_serve "$@" ;;
   down)      cmd_down ;;
   reset)     cmd_reset ;;
   *)         usage ;;
