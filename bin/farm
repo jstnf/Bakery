@@ -59,6 +59,28 @@ cmd_status() {
   fi
 }
 
+cmd_up() {
+  mkdir -p "$FARM_SET"
+  for role in "${ROLES[@]}"; do
+    local u; u=$(udid_for "$role")
+    if [ -z "$u" ]; then
+      u=$(simctl create "$(name_for "$role")" "$(devicetype_for "$role")" "$RUNTIME")
+      echo "created $role → $u" >&2
+    fi
+    if [ "$(state_for "$role")" != "Booted" ]; then
+      echo "booting $role (headless)…" >&2
+      baguette boot --udid "$u" --device-set "$FARM_SET" >&2
+    fi
+  done
+  if baguette lifetime 2>/dev/null | grep -q "shuts the device down"; then
+    echo "note: Simulator.app lifetime would shut devices down on quit;" >&2
+    echo "      run 'baguette lifetime --detach' (machine-wide) to keep the farm up." >&2
+  fi
+  cmd_status
+}
+
+cmd_down() { simctl shutdown all; echo "farm shut down (devices kept)" >&2; }
+
 cmd_udid() {
   [ $# -eq 1 ] || { echo "usage: farm udid <role>" >&2; exit 1; }
   require_role "$1"
@@ -85,7 +107,9 @@ EOF
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
+  up)        cmd_up ;;
   status)    cmd_status "$@" ;;
   udid)      cmd_udid "$@" ;;
+  down)      cmd_down ;;
   *)         usage ;;
 esac
