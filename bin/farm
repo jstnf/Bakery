@@ -98,6 +98,34 @@ cmd_reset() {
 
 cmd_serve() {
   local port="${FARM_PORT:-8421}"
+  # Pre-flight: device names collide across farms by design, so a healthy
+  # server on this port is NOT proof it serves THIS farm — only UDIDs are.
+  local server_json
+  if server_json=$(curl -sf --max-time 5 "http://localhost:${port}/simulators.json"); then
+    local ours=""
+    for role in "${ROLES[@]}"; do
+      local u; u=$(udid_for "$role"); [ -n "$u" ] && ours="$ours $u"
+    done
+    local matched=0 total=0
+    for u in $ours; do
+      total=$((total + 1))
+      printf '%s' "$server_json" | jq -e --arg u "$u" \
+        '[.. | objects | select(.udid? == $u)] | length > 0' >/dev/null && matched=$((matched + 1))
+    done
+    if [ "$total" -gt 0 ] && [ "$matched" -eq "$total" ]; then
+      echo "farm: already serving this farm — http://localhost:${port}/farm" >&2
+      exit 0
+    fi
+    echo "farm: port ${port} is serving a DIFFERENT device set (${matched}/${total} of this farm's UDIDs found)." >&2
+    echo "      Retry with FARM_PORT=$((port + 1)) farm serve" >&2
+    exit 1
+  fi
+  if lsof -ti ":${port}" >/dev/null 2>&1; then
+    echo "farm: port ${port} is in use but didn't answer /simulators.json within 5s —" >&2
+    echo "      either a non-farm process or a saturated farm server. Check: lsof -nP -i :${port}" >&2
+    echo "      To serve this farm elsewhere: FARM_PORT=$((port + 1)) farm serve" >&2
+    exit 1
+  fi
   echo "farm view: http://localhost:${port}/farm" >&2
   exec baguette serve --device-set "$FARM_SET" --port "$port"
 }

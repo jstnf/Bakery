@@ -125,7 +125,12 @@ separate CLI invocations add startup jitter that smears timing.
 ## Machine-wide state (the set boundary does NOT cover these)
 
 - `baguette lifetime` — read before changing, restore after.
-- `farm serve`'s port (8421) is shared; one server at a time.
+- `farm serve`'s port (8421) is shared; one server at a time. `farm serve` is
+  HUMAN-facing: agents never start or probe it (agents observe via
+  `screenshot`/`describe-ui`, which need no server). Device names collide
+  across farms by design (`farm-iphone` exists in every farm), so a responding
+  server is not proof it serves *your* farm — `farm serve`'s pre-flight does
+  the UDID comparison; don't hand-roll port checks.
 
 ## Reviewing agent reports
 

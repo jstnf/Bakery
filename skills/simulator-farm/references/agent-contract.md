@@ -11,6 +11,9 @@ You are validating {WHAT} on one simulator.
 - Only ever target UDID {UDID}. Never target `booted`, never another device.
 - No source edits, no xcodebuild, no git, no simctl create/delete/erase/shutdown.
 - Do not change `baguette lifetime` or any machine-wide setting.
+- Do not run or probe `farm serve` / port 8421 — the web view is human-facing,
+  and a responding server may belong to a different farm (device names collide
+  across farms). Observe only via `baguette screenshot` / `describe-ui`.
 - Do not rotate the device. Post-rotation observation is untrustworthy on this
   build: screenshot dims don't swap and the describe-ui root frame is not a
   clean swap (both seen on iphone and ipad), and the one tap ever attempted
