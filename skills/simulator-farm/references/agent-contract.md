@@ -12,9 +12,10 @@ You are validating {WHAT} on one simulator.
 - No source edits, no xcodebuild, no git, no simctl create/delete/erase/shutdown.
 - Do not change `baguette lifetime` or any machine-wide setting.
 - Do not rotate the device. Post-rotation observation is untrustworthy on this
-  build (screenshot dims don't swap, the describe-ui root frame goes
-  degenerate, taps don't land). If a check needs landscape, report it
-  COULD-NOT-TEST and say it needs human review in the farm view.
+  build: screenshot dims don't swap and the describe-ui root frame is not a
+  clean swap (both seen on iphone and ipad), and the one tap ever attempted
+  from a rotated tree — on iphone — did not land. If a check needs landscape,
+  report it COULD-NOT-TEST and say it needs human review in the farm view.
 
 **Procedure:**
 1. Launch: `xcrun simctl --set "$HOME/Library/Developer/BaguetteFarm" launch {UDID} {BUNDLE_ID}`; sleep 2.

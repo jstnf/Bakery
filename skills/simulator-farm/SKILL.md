@@ -66,19 +66,26 @@ suspect the concurrency and re-run the device solo before reporting.
 `baguette orientation --udid $U --device-set … <portrait|landscape-left|landscape-right|portrait-upside-down>`
 exists and is per-device (no Device menu, no window focus), and it visibly
 does *something* on-device. But observing the result is **UNTRUSTWORTHY** on
-this build — verified on both `iphone` and `ipad` (identical failure
-signature; `small` was not tested but runs the same codepath).
+this build. Mind what was actually verified where: the screenshot and
+root-frame failures were seen on **both** `iphone` and `ipad` (identical
+signature); the tap failure was only ever attempted on `iphone`; `small` was
+not tested at all.
 
 What was observed after `landscape-left`:
 
-- Screenshot pixel dimensions do **not** swap. The canvas stays portrait
-  (iphone 1206x2622, ipad 2064x2752) with the portrait layout rendered
-  rotated 90° *inside* it — text reads sideways along the edges.
-- The `describe-ui` root frame goes degenerate: iphone reported
-  `402x184.9@0,344.5` instead of a clean `874x402`, and it contradicts its
-  own children, whose coordinates are still in portrait space.
-- A tap computed from that landscape tree produced **no state change at
-  all** — the coordinates do not map to real screen positions.
+- **Both devices:** screenshot pixel dimensions do **not** swap. The canvas
+  stays portrait (iphone 1206x2622, ipad 2064x2752) with the portrait layout
+  rendered rotated 90° *inside* it — text reads sideways along the edges.
+- **Both devices:** the `describe-ui` root frame is not a clean swap — iphone
+  reported `402x184.9@0,344.5` instead of `874x402`, ipad `1032x774@0,301`
+  instead of `1376x1032`. On iphone, the only device whose tree was examined
+  element-by-element, the root also contradicts its own children, whose
+  coordinates are still in portrait space.
+- **`iphone` only:** a tap computed from that landscape tree produced **no
+  state change at all** — those coordinates did not map to real screen
+  positions. Tap-verify was never attempted on `ipad`, so ipad's tap path is
+  untested; expecting it to fail the same way is inference from the identical
+  screenshot/root-frame symptoms, not an observation.
 
 This is structural to the rotation path, not an app orientation lock: the
 app under test declares landscape support in its Info.plist.
