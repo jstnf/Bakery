@@ -4,6 +4,22 @@ Autonomous subagent-driven run. Blockers and ambiguities are resolved by the
 orchestrator (Fable) and recorded here; process bookkeeping lives in the SDD
 ledger (workspace, deleted after the final review — decisions of record go here).
 
+## Outcome
+
+All 9 tasks completed autonomously (15 commits). Three fix rounds total:
+Task 3 (subshell exit-swallow at resolve_or_die call sites), Task 5
+(fail-fast regression in the ensure_created refactor + forced-failure
+evidence round), Task 9 (tap-failure claim scoped to iphone-only per
+findings provenance). Final whole-branch review (most capable model):
+MERGE-READY, zero Critical/Important; six minors triaged fine-to-defer
+(dispatch arg-strictness, cmd_udid/resolve_or_die duplication, cosmetic
+blank-udid stderr line, bootstatus-claim provenance, targets-block
+duplication, findings scope-limit sentence).
+
+Empirical verdicts of record (docs/findings/2026-08-02-headless-smoke.md):
+rotation UNTRUSTWORTHY (both idioms, structural); headless recordVideo
+WORKS (~1s lead-in); parallel drive NO-CROSS-TALK at tap-scale workloads.
+
 ## Decisions
 
 - **In-place feature branch instead of a worktree.** The plan's verification
