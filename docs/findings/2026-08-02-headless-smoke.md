@@ -1,0 +1,149 @@
+# Headless smoke findings — 2026-08-02
+
+## Rotation
+
+**Method:** `tests/rotation-smoke.sh <role>` boots/launches the demo app
+(`dev.justinf.NotiWindowExample`), captures a portrait screenshot + `describe-ui`
+root frame, rotates the device to `landscape-left` via `baguette orientation`
+(headless, no Simulator.app), waits 3s, captures landscape screenshot + root
+frame, rotates back to `portrait`, waits 3s, captures a restored screenshot +
+root frame. Every landscape screenshot was opened with the Read tool and
+visually inspected (not just measured with `sips`) before any verdict was
+recorded, per the task-6 brief. Devices tested: `farm-iphone` (iPhone 17 Pro)
+and `farm-ipad` (iPad Pro 13" M5), per the brief's Step 2 (only `iphone` and
+`ipad` are run by the script invocation; `farm-small` was not exercised).
+
+### Raw output — iphone
+
+```
+portrait  screenshot: 1206x2622   root: 402x874@0,0
+[baguette] Set farm-iphone → landscape-left
+landscape screenshot: 1206x2622  root: 402x184.90160183066362@0,344.5491990846682
+[baguette] Set farm-iphone → portrait
+restored  screenshot: 1206x2622   root: 402x874@0,0
+```
+
+### Raw output — ipad
+
+```
+portrait  screenshot: 2064x2752   root: 1032x1376@0,0
+[baguette] Set farm-ipad → landscape-left
+landscape screenshot: 2064x2752  root: 1032x774@0,301
+[baguette] Set farm-ipad → portrait
+restored  screenshot: 2064x2752   root: 1032x1376@0,0
+```
+
+### Visual inspection (Read tool, not sips)
+
+- **iphone portrait.jpg**: genuine portrait layout — status bar (11:10, wifi,
+  battery) at top, "NotiWindow" title, list of buttons ("Bottom toast", "Top
+  toast", …) reading normally left-to-right, top-to-bottom.
+- **iphone landscape.jpg**: pixel dimensions identical to portrait
+  (1206x2622, *not* swapped). Content is the **same portrait layout rotated
+  90° and rendered inside the unrotated portrait canvas** — the status bar
+  pill appears at the top-center rotated sideways, and all text ("NotiWindow",
+  "Bottom toast", "Placement", …) reads bottom-to-top along the left/right
+  edges of the frame rather than left-to-right. This is the exact "rotated
+  content letterboxed in an unrotated canvas" failure the prior Simulator.app
+  session hit.
+- **iphone restored.jpg / final-restored.jpg**: genuine portrait layout
+  restored, status bar correctly at top reading normally (confirmed twice).
+- **ipad portrait.jpg**: genuine portrait layout — status bar top-left
+  (11:11PM Sun Aug 2), "NotiWindow" title, button list reading normally.
+- **ipad landscape.jpg**: pixel dimensions identical to portrait (2064x2752,
+  *not* swapped). Content is the same portrait layout rotated 90° inside the
+  unrotated canvas — status bar and all text read sideways along the left
+  edge, top-to-bottom becomes right-to-left. Same failure mode as iphone.
+- **ipad confirm-restored.jpg**: genuine portrait layout restored, status bar
+  correctly at top-left.
+
+### describe-ui root frame in landscape (iphone)
+
+Root frame reported in landscape: `402x184.9@0,344.5` — this is not a clean
+swap of the portrait root (`402x874` would swap to `874x402`). It is a
+narrow degenerate slice. Worse: the **children's frames are internally
+inconsistent with this root**. Example button frames pulled from the same
+landscape `describe-ui` call:
+
+```
+Bottom toast                y=398.98  h=23.9   (fits inside claimed root y-range 344.5–529.5)
+Fill both edges for 30s     y=595.68  h=23.9   (outside claimed root y-range)
+Dismiss the top toast       y=619.60  h=23.9   (outside claimed root y-range)
+Dismiss everything          y=643.52  h=23.9   (outside claimed root y-range)
+Toast with a working button y=694.11  h=23.9   (outside claimed root y-range)
+Narrow toast (no spacer)    y=718.03  h=23.9   (outside claimed root y-range)
+```
+
+Element y-values range from 344.5 to 718.0 (a spread of ~374pt), all still
+within the **portrait** coordinate space (x ranges 35.9–366.1, comfortably
+inside the portrait width of 402), while the reported root frame claims a
+height of only 184.9pt. In other words, the accessibility tree was never
+actually re-laid-out for landscape — it is still reporting portrait-space
+coordinates — while the "root frame" field returned some unrelated, narrower
+sub-rectangle. Root frame and children frames do not agree with each other,
+let alone with landscape reality.
+
+### Tap-verify (iphone, landscape)
+
+Per the brief, tap-verify is conditional on landscape "looking sane." It
+does not — screenshot dims didn't swap and the AX tree is internally
+inconsistent. We attempted it anyway for additional evidence: computed the
+center of the "Bottom toast" button using the coordinates reported by
+`describe-ui` in landscape (`x=35.88,y=398.98,w=330.25,h=23.92` → center
+`(201, 411)`) and tapped with `baguette tap --x 201 --y 411 --width 402
+--height 184.90160183066362` (the landscape root W/H, as instructed).
+Expected result: a toast/banner appears (unmistakable visual change).
+Observed result: **no visible state change** — the post-tap screenshot is
+pixel-identical in layout to the pre-tap landscape screenshot; no toast
+appeared. The tap did not land on the intended control.
+
+**Verdict for tap-verify: COULD-NOT-TEST / FAILED** — no reliable
+coordinate mapping exists in this landscape state; the one attempt made
+produced no observable effect, which is itself informative (tap coordinates
+computed from the reported tree do not correspond to real screen positions
+in landscape).
+
+### Per-device table
+
+| Device | Screenshot dims swap? | Root frame swaps? | Content actually rotated? | Tap landed (landscape)? |
+|---|---|---|---|---|
+| farm-iphone | No — landscape dims (1206x2622) identical to portrait, not swapped to (2622x1206) | No — landscape root is `402x184.9@0,344.5`, a degenerate slice, not `874x402` | No — portrait layout rendered rotated 90° inside the unrotated portrait canvas (confirmed by reading landscape.jpg) | No — tap at AX-tree-derived center produced no visible effect; COULD-NOT-TEST reliably |
+| farm-ipad | No — landscape dims (2064x2752) identical to portrait, not swapped to (2752x2064) | No — landscape root is `1032x774@0,301`, not `1376x1032` | No — same rotated-content-in-unrotated-canvas failure (confirmed by reading landscape.jpg) | Not attempted (brief scopes tap-verify to iphone only) |
+
+Both devices were successfully restored to genuine portrait afterward
+(confirmed by both `sips` dimensions and by reading the restored screenshots).
+
+### Verdicts
+
+- **farm-iphone: UNTRUSTWORTHY.** Screenshot pixel dimensions do not track
+  orientation, on-screen content is portrait layout rendered rotated inside
+  an unrotated canvas, `describe-ui` root frame is a degenerate sub-rectangle
+  inconsistent with its own children's coordinates (which remain in portrait
+  space), and a tap computed from that same landscape tree produced no
+  observable effect. This reproduces the same failure mode previously seen
+  with Simulator.app — headless (`baguette orientation`) does not fix it.
+- **farm-ipad: UNTRUSTWORTHY.** Identical failure signature to iphone:
+  screenshot dims unchanged across the rotation, content rendered sideways
+  inside an unrotated canvas, root frame not a clean swap. Tap-verify was not
+  attempted on ipad (out of scope per the brief), so that sub-check is
+  COULD-NOT-TEST rather than confirmed-failed, but given the identical
+  screenshot/root-frame symptoms there is no reason to expect tap coordinates
+  would be any more reliable than on iphone.
+- **farm-small: NOT TESTED.** The brief's Step 2 only runs the script against
+  `iphone` and `ipad`; `farm-small` was not exercised in this smoke test and
+  has no independent verdict. Given the identical mechanism (same `baguette
+  orientation` codepath, same simctl-level rotation) driving the iphone and
+  ipad failures, there is no basis to expect a different result on
+  `farm-small`, but this is inference, not observation.
+
+**Overall: headless rotation via `baguette orientation` is UNTRUSTWORTHY for
+automated observation (screenshot + describe-ui) on this build.** The
+orientation command visibly does *something* on-device (SpringBoard genuinely
+redraws the status bar layout — see the rotated status bar pill in the
+landscape screenshots), but neither the screenshot capture path nor the
+accessibility-tree query path reflects a properly re-laid-out landscape
+scene, and coordinates derived from the landscape AX tree do not reliably
+map to real tap targets. Any skill or workflow that depends on
+observing/interacting with a farm device in landscape should not claim
+rotation support until this is fixed upstream in `baguette` (or worked around
+some other way) — restate this as UNTRUSTWORTHY, not "works with caveats."
