@@ -26,6 +26,16 @@ ledger (workspace, deleted after the final review — decisions of record go her
   `require_role`'s `exit 1` (command substitution in a for-list doesn't
   propagate failure under `set -e`), contradicting the plan's own Step 4
   expectation. Implementer's variable-capture fix accepted.
+- **Empirical result (Task 6): headless rotation is UNTRUSTWORTHY for
+  automated observation on both iPhone and iPad** — same failure signature as
+  the Simulator.app session in DEVICE_TESTING.md (unswapped screenshot canvas
+  with sideways content; degenerate describe-ui root inconsistent with its own
+  children; tap from the landscape tree produced no state change). Orchestrator
+  source-check: the demo app supports landscape, so this is structural to the
+  headless orientation path, not an app lock. Consequence: the spec's hope that
+  `baguette orientation` supersedes the "serialize rotation" rule is REFUTED at
+  the observation layer; the skill must document rotation as
+  COULD-NOT-TEST territory, and the spec's §Risks contingency wording applies.
 - **Real device state is shared across tasks by design.** Tasks 2–8 operate on
   the real farm device set (`~/Library/Developer/BaguetteFarm`); that is the
   deliverable being verified, so task independence is bounded by boot order —
