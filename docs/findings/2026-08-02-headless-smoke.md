@@ -13,6 +13,18 @@ recorded, per the task-6 brief. Devices tested: `farm-iphone` (iPhone 17 Pro)
 and `farm-ipad` (iPad Pro 13" M5), per the brief's Step 2 (only `iphone` and
 `ipad` are run by the script invocation; `farm-small` was not exercised).
 
+### App orientation support (source cross-check)
+
+The demo app is **not** portrait-locked: `NotiWindowExample.xcodeproj` sets
+`INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait
+UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"`, i.e.
+the app declares support for both portrait and landscape. This rules out an
+app-level orientation lock as the explanation for the failures below — the
+app is willing to rotate. The lack of re-layout, the rotated-in-place content,
+and the degenerate `describe-ui` root frame are therefore structural to the
+headless `baguette orientation` / CoreSimulator rotation path itself, not a
+property of this particular demo app's `Info.plist`.
+
 ### Raw output — iphone
 
 ```
