@@ -21,6 +21,11 @@ ledger (workspace, deleted after the final review — decisions of record go her
   screen for ~1–2 min. Consequence for agents: after `farm up` on a cold farm,
   screenshot-verify readiness before deriving coordinates. To be reflected in
   the skill (Task 9).
+- **Ruling (Task 3): plan's expected behavior governs over its defective code
+  block.** The plan's verbatim `for role in $(targets_from_args "$@")` swallows
+  `require_role`'s `exit 1` (command substitution in a for-list doesn't
+  propagate failure under `set -e`), contradicting the plan's own Step 4
+  expectation. Implementer's variable-capture fix accepted.
 - **Real device state is shared across tasks by design.** Tasks 2–8 operate on
   the real farm device set (`~/Library/Developer/BaguetteFarm`); that is the
   deliverable being verified, so task independence is bounded by boot order —

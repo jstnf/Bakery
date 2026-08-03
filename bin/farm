@@ -99,7 +99,8 @@ cmd_install() {
   [ -d "$app" ] || { echo "farm: no .app bundle at '$app'" >&2; exit 1; }
   local targets; targets=$(targets_from_args "$@")
   for role in $targets; do
-    simctl install "$(resolve_or_die "$role")" "$app"
+    local u; u=$(resolve_or_die "$role")
+    simctl install "$u" "$app"
     echo "installed on $role" >&2
   done
 }
@@ -109,7 +110,8 @@ cmd_launch() {
   local bundle="$1"; shift
   local targets; targets=$(targets_from_args "$@")
   for role in $targets; do
-    simctl launch "$(resolve_or_die "$role")" "$bundle" >&2
+    local u; u=$(resolve_or_die "$role")
+    simctl launch "$u" "$bundle" >&2
     echo "launched on $role" >&2
   done
 }
@@ -119,7 +121,8 @@ cmd_terminate() {
   local bundle="$1"; shift
   local targets; targets=$(targets_from_args "$@")
   for role in $targets; do
-    simctl terminate "$(resolve_or_die "$role")" "$bundle" 2>/dev/null || true
+    local u; u=$(resolve_or_die "$role")
+    simctl terminate "$u" "$bundle" 2>/dev/null || true
     echo "terminated on $role" >&2
   done
 }
