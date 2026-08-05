@@ -92,7 +92,16 @@ agents spend tokens driving and reading screens, not on device management.
   never "the screenshot looks right".
 - Token discipline: prefer `describe-ui` + jq filters over screenshots for
   reading state; use `baguette screenshot --scale 2` (or 3 on iPad) when you
-  do need pixels; filter xcodebuild output always.
+  do need pixels; filter xcodebuild output always. This is a wall-clock rule,
+  not just a token rule — measured across six verification-heavy agent runs,
+  screenshot read-backs cost 3x describe-ui at equal per-call tool cost (the
+  expense is image interpretation). Screenshots are for claims ABOUT pixels
+  (color, gradient, composition); state changes get describe-ui assertions.
+- Before your first interaction, read `references/recipes.md` — field-tested
+  recipes and state-management traps (cfprefsd defaults caching, pixel-vs-
+  point tap scaling, busy-main-thread drag-to-tap conversion, one-shot
+  re-arm procedures, timing-window capture). Each was expensively
+  rediscovered at least once; do not pay for them again.
 
 ## Parallel safety — what is actually verified
 
