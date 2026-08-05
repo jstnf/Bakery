@@ -76,3 +76,10 @@ handful of closing screenshots, not screenshot-per-step.
   verified safe (see SKILL.md's parallel-safety section) — split INDEPENDENT
   scenario groups across devices when a matrix has 3+ of them, but keep
   stateful/sequential flows (mutate → observe → undo) on one device.
+
+**AX/HID fatigue on long driving sessions.** After ~20 minutes of continuous
+driving on one device, synthetic gestures can stop registering and
+`describe-ui` can degenerate to a 0×0 root frame. This is session fatigue,
+not an app bug: terminate + relaunch the app (not the simulator) restores
+both. Budget a relaunch into any session planned to exceed ~15 minutes of
+continuous interaction.
