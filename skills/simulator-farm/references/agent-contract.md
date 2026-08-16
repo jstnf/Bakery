@@ -48,7 +48,8 @@ You are validating {WHAT} on one simulator.
    automatically a dropped tap (an idempotent control settles into exit 1
    after its first success) — read it against the screen state you expect;
    exit 2 means STOP — your tree is untrustworthy, re-read and re-verify
-   before any conclusion.
+   before any conclusion; exit 3 means the tool itself failed (describe-ui
+   or the tap) — retry once, then report COULD-NOT-TEST for that check.
    All other gestures still go through raw baguette against your UDID:
    `baguette swipe|press|… --udid {UDID} --device-set … --x … --y … --width <rootW> --height <rootH>`.
 5. VERIFY EVERY TAP: for anything `farm tap` cannot see (visual-only change,
