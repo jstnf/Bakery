@@ -234,9 +234,7 @@ cmd_terminate() {
 cmd_udid() {
   [ $# -eq 1 ] || { echo "usage: farm udid <role>" >&2; exit 1; }
   require_role "$1"
-  local u; u=$(udid_for "$1")
-  [ -n "$u" ] || { echo "farm: '$1' not created — run 'farm up'" >&2; exit 1; }
-  echo "$u"
+  resolve_or_die "$1"
 }
 
 cmd_tap() {
@@ -265,15 +263,22 @@ cmd_tap() {
   trap 'rm -rf "$w"' EXIT
 
   snapshot() { baguette describe-ui --udid "$udid" --device-set "$FARM_SET" 2>/dev/null; }
+  # Status-bar clock labels tick once a minute and would register as a spurious
+  # a11y "change" (observed live); exclude clock-pattern labels from the diff.
   project()  { jq -S '[.. | objects | select(has("role")) |
+                       select(((.label // "") | test("^[0-9]{1,2}:[0-9]{2}([\\s  ]?[AP]M)?$")) | not) |
                        {role, label, value,
                         frame: {x: (.frame.x|round), y: (.frame.y|round),
                                 w: (.frame.width|round), h: (.frame.height|round)}}]'; }
   dims() { jq -r '"\(.frame.width|round)x\(.frame.height|round)"'; }
 
-  local pre; pre=$(snapshot)
-  [ -n "$pre" ] || { echo "farm: describe-ui returned nothing for $udid" >&2; exit 1; }
-  local predims; predims=$(printf '%s' "$pre" | dims)
+  # Exit 3 = the tool itself failed (describe-ui / jq / baguette tap) — kept
+  # distinct so child exit codes can never masquerade as 0/1/2 verdicts.
+  local pre
+  pre=$(snapshot) || { echo "farm: describe-ui failed for ${role:-$udid}" >&2; exit 3; }
+  [ -n "$pre" ] || { echo "farm: describe-ui returned nothing for $udid" >&2; exit 3; }
+  local predims
+  predims=$(printf '%s' "$pre" | dims) || { echo "farm: could not parse describe-ui root frame" >&2; exit 3; }
   if [ -n "$ref" ] && [ "$predims" != "$ref" ]; then
     echo "farm: geometry sanity FAILED for $role: root $predims, expected $ref — refusing to tap" >&2
     exit 2
@@ -287,11 +292,11 @@ cmd_tap() {
     local tapargs=(--udid "$udid" --device-set "$FARM_SET" --x "$x" --y "$y" --width "$rootw" --height "$rooth")
     [ -n "$duration" ] && tapargs+=(--duration "$duration")
     baguette tap "${tapargs[@]}" >/dev/null 2>&1 \
-      || { echo "farm: baguette tap failed (attempt $attempt)" >&2; exit 1; }
+      || { echo "farm: baguette tap failed (attempt $attempt)" >&2; exit 3; }
     sleep 0.4
-    post=$(snapshot)
-    [ -n "$post" ] || { echo "farm: describe-ui returned nothing post-tap" >&2; exit 2; }
-    postdims=$(printf '%s' "$post" | dims)
+    post=$(snapshot) || { echo "farm: describe-ui failed post-tap" >&2; exit 3; }
+    [ -n "$post" ] || { echo "farm: describe-ui returned nothing post-tap" >&2; exit 3; }
+    postdims=$(printf '%s' "$post" | dims) || { echo "farm: could not parse post-tap root frame" >&2; exit 3; }
     if [ "$postdims" != "$predims" ]; then
       echo "farm: geometry changed mid-verify ($predims -> $postdims) — verification untrustworthy" >&2
       exit 2
@@ -316,7 +321,7 @@ usage: farm <command>
   install <path/to/.app> [role…]  install to all farm devices, or named roles
   launch <bundle-id> [role…]      launch app
   terminate <bundle-id> [role…]   terminate app
-  tap <role|udid> <x> <y> [--retries N]  verified tap: a11y diff on stdout, exit 0=change 1=no-effect 2=geometry-refused
+  tap <role|udid> <x> <y> [--retries N] [--duration s]  verified tap: a11y diff on stdout, exit 0=change 1=no-effect 2=geometry-refused 3=tool-failure
   serve [--detach|--stop]         single-window live view; --detach survives the shell, --stop kills it
   down                            shut down all farm devices (keeps them)
   reset                           delete + recreate all farm devices (not booted)

@@ -49,7 +49,9 @@ agents spend tokens driving and reading screens, not on device management.
   fall back to screenshot → Read → confirm before the next step.
 - Default tap procedure: `farm tap <role> <x> <y>` — it snapshots the a11y
   tree, taps, re-snapshots, prints the changed nodes, and retries silent drops
-  (exit 0 change / 1 no-effect / 2 geometry-refused). Manual screenshot
+  (exit 0 change / 1 no-effect / 2 geometry-refused / 3 tool-failure —
+  describe-ui or the tap itself failed: retry once, then COULD-NOT-TEST).
+  Manual screenshot
   verification remains for visual-only changes the a11y tree cannot see.
   Exit 1 means "no further a11y change", NOT "dropped tap": idempotent
   controls settle into exit 1 after their first success, so interpret it
@@ -59,7 +61,8 @@ agents spend tokens driving and reading screens, not on device management.
   device reference to check against.)
 - `{"ok":true}` means DELIVERED, not effected: a tap at a verified-correct
   coordinate on a plain `List` button was observed producing no effect at all
-  with a success ack, then succeeding on retry in the same session. For checks
+  with a success ack, then succeeding on retry in the same session (seen
+  independently on both the small-phone and iPad farm devices). For checks
   whose PASS is "nothing happens" (passthrough, opt-out toast, sub-threshold
   swipe): prove the coordinates live FIRST — show the same point produces an
   effect where it should — then run the no-op check; otherwise a dropped tap
