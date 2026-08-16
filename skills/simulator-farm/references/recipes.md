@@ -83,3 +83,9 @@ driving on one device, synthetic gestures can stop registering and
 not an app bug: terminate + relaunch the app (not the simulator) restores
 both. Budget a relaunch into any session planned to exceed ~15 minutes of
 continuous interaction.
+
+**`baguette input` event schema:** every event line requires `width`/`height`
+fields carrying the device's logical size, e.g.
+`{"type":"touch1-down","x":160,"y":319,"width":402,"height":874}` — events
+without them are rejected. Pace inter-event timing by pacing stdin (sleep
+between printf lines inside one piped block).
