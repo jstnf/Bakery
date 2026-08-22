@@ -5,10 +5,15 @@ description: Use when validating iOS/iPadOS features, regression flows, or anima
 
 # Simulator Farm
 
-A standing farm of three headless simulators in a dedicated device set —
-`iphone` (iPhone 17 Pro), `ipad` (iPad Pro 13" M5), `small` (iPhone 16e), all
-iOS 26.5. Admin is one Bash call via `/Users/justin/dev/ios/Bakery/bin/farm`;
-agents spend tokens driving and reading screens, not on device management.
+Named farms of headless simulators, each in a dedicated CoreSimulator device
+set at `~/Library/Developer/Farms/<name>`. `FARM=<name>` selects the farm
+(default `bakery`); device names carry the farm prefix (`bakery-iphone`).
+Every farm has a standing trio — `iphone` (iPhone 17 Pro), `ipad` (iPad Pro
+13" M5), `small` (iPhone 16e), all iOS 26.5 — plus optional ephemeral burst
+devices (`bakery-iphone-2`, …) created with `farm add` for parallel passes
+and deleted afterward. Admin is one Bash call via
+`/Users/justin/dev/ios/Bakery/bin/farm`; agents spend tokens driving and
+reading screens, not on device management.
 
 ## Session flow
 
@@ -16,12 +21,19 @@ agents spend tokens driving and reading screens, not on device management.
 2. Build ONCE with an absolute `cd` (one simulator build serves all idioms):
    `cd <project> && xcodebuild build -scheme <S> -destination 'generic/platform=iOS Simulator' -derivedDataPath <scratch>/dd 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"`
 3. `farm install <path/to/.app>` then `farm launch <bundle-id>`.
-4. Dispatch ONE agent per role. Each prompt is built from
+4. Need more parallel devices? `farm add <role> [N] --json` boots ephemerals
+   (`iphone-2`, `iphone-3`, …) that work with every farm command including the
+   `farm tap` geometry gate. CLEANUP CONTRACT: whoever runs `add` must `farm
+   rm` exactly those instances at pass end — success or failure. Agents use
+   targeted `rm`, never `farm clean` (another agent may be bursting in the
+   same farm); `farm clean` / `farm down --clean` is the orchestrator's
+   session-end sweep for leaked ephemerals.
+5. Dispatch ONE agent per role. Each prompt is built from
    `references/agent-contract.md` — fill every placeholder; do not trim the
    contract. Taps, screenshots, and `describe-ui` run in parallel across
    distinct UDIDs without cross-talk (see below for the exact scope of that
    claim).
-5. Review evidence (below), then optionally `farm down`. The human can watch
+6. Review evidence (below), then optionally `farm down`. The human can watch
    everything live: `farm serve` → http://localhost:8421/farm.
 
 ## Driving rules (hard-won; do not relearn these on the farm's time)
@@ -33,7 +45,9 @@ agents spend tokens driving and reading screens, not on device management.
   keyboard trigger to use instead). A full agent-pass was lost to discovering
   this late.
 - Every command targets an explicit UDID. `--udid booted` does not exist here.
-- Every baguette call takes `--device-set "$HOME/Library/Developer/BaguetteFarm"`.
+- Every baguette call takes `--device-set "$HOME/Library/Developer/Farms/<farm>"`
+  (default farm: `.../Farms/bakery`). Get the exact path from
+  `farm status --json` → `.deviceSet`.
 - After a COLD `farm up` (devices freshly created), simctl reports `Booted`
   well before SpringBoard is rendering — up to ~1–2 minutes early; the first
   screenshot can show the Apple logo and boot progress bar. Screenshot-verify
@@ -121,6 +135,11 @@ sequences and `baguette input` streams are untested. If you run a heavier mix
 in parallel and see anything anomalous, suspect the concurrency and re-run the
 device solo before reporting.
 
+Burst scale honesty: the verified claim is THREE devices at tap-scale
+workloads. A burst farm of 6–8 devices is expected to work by the same
+mechanism (distinct UDIDs, per-device commands) but is UNVERIFIED — first
+anomaly on a bursted farm, re-run the device solo before reporting.
+
 Recording under concurrency is **verified SAFE for exactly one shape: one
 recording + two tap-scale drive loops.** `simctl io recordVideo` ran on
 `farm-iphone` while `farm-ipad` and `farm-small` each took 30 verified `farm
@@ -176,7 +195,7 @@ only state the farm can be reliably observed in.
 
 ## Animation checks
 
-Record with `xcrun simctl --set "$HOME/Library/Developer/BaguetteFarm" io $U
+Record with `xcrun simctl --set "$HOME/Library/Developer/Farms/<farm>" io $U
 recordVideo --force --codec h264 out.mov`, finalize with `kill -INT`, sleep
 past the whole animation first. Headless recording is verified to produce a
 valid, non-trivial `.mov` whose frames genuinely reflect on-device state
@@ -198,10 +217,10 @@ separate CLI invocations add startup jitter that smears timing.
 - `baguette lifetime` — read before changing, restore after.
 - `farm serve`'s port (8421) is shared; one server at a time. `farm serve` is
   HUMAN-facing: agents never start or probe it (agents observe via
-  `screenshot`/`describe-ui`, which need no server). Device names collide
-  across farms by design (`farm-iphone` exists in every farm), so a responding
-  server is not proof it serves *your* farm — `farm serve`'s pre-flight does
-  the UDID comparison; don't hand-roll port checks.
+  `screenshot`/`describe-ui`, which need no server). Device names are
+  farm-prefixed (`bakery-iphone` vs `scratch-iphone`), so name collisions
+  across farms are gone; `farm serve`'s pre-flight still compares UDIDs as
+  defense in depth — don't hand-roll port checks.
 
 ## Reviewing agent reports
 
@@ -215,8 +234,12 @@ separate CLI invocations add startup jitter that smears timing.
 
 ## Admin reference
 
-`farm up | status [--json] | udid <role> | install <.app> [role…] |
-launch <bundle-id> [role…] | terminate <bundle-id> [role…] |
-tap <role|udid> <x> <y> [--retries N] [--duration s] |
-serve [--detach|--stop] | down | reset`
-— see `/Users/justin/dev/ios/Bakery/bin/farm`.
+`FARM=<name>` env selects the farm (default `bakery`).
+`up | status [--json] | farms | udid <target> | add <role> [N] [--json] |
+rm <instance…> | clean | install <.app> [tgt…] | launch <bundle-id> [tgt…] |
+terminate <bundle-id> [tgt…] |
+tap <target> <x> <y> [--retries N] [--duration s] |
+serve [--detach|--stop] | down [--clean] | reset`
+— targets are role (`iphone`), instance (`iphone-2`), or full name (`tap`
+also accepts a raw UDID, without the geometry gate); see
+`/Users/justin/dev/ios/Bakery/bin/farm`.

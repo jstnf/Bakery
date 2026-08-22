@@ -1,0 +1,105 @@
+#!/bin/bash
+# farm-args-smoke.sh — fast checks of farm CLI argument handling and refusal
+# paths. Creates NO simulators; safe to run anywhere, any time.
+set -uo pipefail
+
+FARM_BIN="$(cd "$(dirname "$0")/.." && pwd)/bin/farm"
+SCRATCH_FARM="argsmoke$$"
+fails=0
+out="" rc=0
+
+run() { out=$("$@" 2>&1); rc=$?; }
+
+check_contains() {  # $1 = description, $2 = required substring
+  if printf '%s' "$out" | grep -q "$2"; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1 — output was: $out"
+    fails=$((fails + 1))
+  fi
+}
+
+check_rc() {  # $1 = description, $2 = expected exit code
+  if [ "$rc" -eq "$2" ]; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1 — exit $rc, expected $2 (output: $out)"
+    fails=$((fails + 1))
+  fi
+}
+
+# --- Task 1 checks: identity, catalog, parsing ---
+
+run env FARM='Bad_Name' "$FARM_BIN" status
+check_contains "invalid farm name refused" "invalid farm name"
+[ "$rc" -ne 0 ] || { echo "FAIL: invalid farm name accepted"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" udid bogusrole
+check_contains "unknown role lists catalog" "catalog: iphone ipad small"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" udid iphone-2
+check_contains "missing instance says not created" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" udid "$SCRATCH_FARM-iphone-2"
+check_contains "full device name is accepted and stripped" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" farms
+check_rc "farms exits 0" 0
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" status
+check_contains "status names the farm" "farm '$SCRATCH_FARM'"
+check_contains "status shows standing tier" "standing"
+check_rc "status exits 0 with missing standing and zero ephemerals" 0
+
+# --- Task 2 checks: ephemeral lifecycle refusal paths ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" add bogusrole
+check_contains "add unknown role lists catalog" "catalog: iphone ipad small"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" rm iphone
+check_contains "rm standing refused" "refusing to rm standing"
+[ "$rc" -ne 0 ] || { echo "FAIL: rm standing exited 0"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" rm iphone-7
+check_contains "rm unknown instance refused" "no device 'iphone-7' in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" clean
+check_rc "clean on empty farm exits 0" 0
+check_contains "clean reports zero removed" "0 ephemeral device(s) removed"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" install /nonexistent.app
+check_contains "install validates app path first" "no .app bundle"
+
+mkdir -p "$HOME/Library/Developer/Farms/$SCRATCH_FARM"
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" down --clean
+check_rc "down --clean on empty farm exits 0" 0
+check_contains "down --clean reports ephemeral cleanup" "0 ephemeral device(s) removed"
+check_contains "down --clean reports shutdown" "shut down"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch com.example.x
+check_contains "launch no-args on empty farm" "no devices in farm"
+[ "$rc" -ne 0 ] || { echo "FAIL: launch on empty farm exited 0"; fails=$((fails + 1)); }
+
+# --- Task 3 checks: tap target parsing ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10
+check_contains "tap missing instance refused" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap "$SCRATCH_FARM-iphone-2" 10 10
+check_contains "tap full name stripped and refused" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap bogusrole-2 10 10
+check_contains "tap unknown role refused" "catalog: iphone ipad small"
+
+# --- Task 4 checks: status --json exit/shape regression ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" status --json
+check_rc "status --json exits 0" 0
+check_contains "status --json names the farm" "\"farm\":\"$SCRATCH_FARM\""
+
+# cleanup: simctl list may have materialized an empty set dir for the scratch farm
+rm -rf "$HOME/Library/Developer/Farms/$SCRATCH_FARM"
+
+echo
+if [ "$fails" -eq 0 ]; then echo "farm-args-smoke: ALL OK"; else
+  echo "farm-args-smoke: $fails FAILURE(S)"; exit 1; fi

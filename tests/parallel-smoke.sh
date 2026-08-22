@@ -3,13 +3,14 @@
 # before and after. Cross-talk (one device's gesture landing on another) would
 # show as an unexpected state change on the wrong device.
 set -euo pipefail
-SET="${FARM_DEVICE_SET:-$HOME/Library/Developer/BaguetteFarm}"
-FARM="$(cd "$(dirname "$0")/.." && pwd)/bin/farm"
+FARM="${FARM:-bakery}"; export FARM
+SET="$HOME/Library/Developer/Farms/$FARM"
+FARM_BIN="$(cd "$(dirname "$0")/.." && pwd)/bin/farm"
 BUNDLE="dev.justinf.NotiWindowExample"
 OUT="${1:?usage: parallel-smoke.sh <output-dir>}"; mkdir -p "$OUT"
 
 drive() {  # $1 role
-  local u; u=$("$FARM" udid "$1")
+  local u; u=$("$FARM_BIN" udid "$1")
   xcrun simctl --set "$SET" launch "$u" "$BUNDLE" >/dev/null 2>&1 || true
   sleep 2
   baguette screenshot --udid "$u" --device-set "$SET" -o "$OUT/$1-before.jpg" 2>/dev/null

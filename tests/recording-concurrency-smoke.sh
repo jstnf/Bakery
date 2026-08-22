@@ -5,17 +5,18 @@
 # responsive (acks + observable effects) while recording ran.
 set -euo pipefail
 OUT="${1:-$(mktemp -d -t farmrecc)}"
-SET="${FARM_DEVICE_SET:-$HOME/Library/Developer/BaguetteFarm}"
-FARM="$(cd "$(dirname "$0")/.." && pwd)/bin/farm"
+FARM="${FARM:-bakery}"; export FARM
+SET="$HOME/Library/Developer/Farms/$FARM"
+FARM_BIN="$(cd "$(dirname "$0")/.." && pwd)/bin/farm"
 BUNDLE="dev.justinf.NotiWindowExample"
 mkdir -p "$OUT"
 
-UIP=$("$FARM" udid iphone)
+UIP=$("$FARM_BIN" udid iphone)
 
 taploop() {  # $1 role  $2 x  $3 y  — 30 verified taps, log exits
   local i rc
   for i in $(seq 1 30); do
-    rc=0; "$FARM" tap "$1" "$2" "$3" --retries 1 >/dev/null 2>&1 || rc=$?
+    rc=0; "$FARM_BIN" tap "$1" "$2" "$3" --retries 1 >/dev/null 2>&1 || rc=$?
     echo "$1 tap$i exit=$rc" >> "$OUT/taps-$1.log"
     sleep 0.3
   done

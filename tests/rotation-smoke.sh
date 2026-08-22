@@ -3,9 +3,10 @@
 # observation (screenshot dims, describe-ui root frame) tracks the rotation.
 set -euo pipefail
 ROLE="${1:?usage: rotation-smoke.sh <role>}"
-SET="${FARM_DEVICE_SET:-$HOME/Library/Developer/BaguetteFarm}"
-FARM="$(cd "$(dirname "$0")/.." && pwd)/bin/farm"
-U=$("$FARM" udid "$ROLE")
+FARM="${FARM:-bakery}"; export FARM
+SET="$HOME/Library/Developer/Farms/$FARM"
+FARM_BIN="$(cd "$(dirname "$0")/.." && pwd)/bin/farm"
+U=$("$FARM_BIN" udid "$ROLE")
 W=$(mktemp -d -t farmrot)
 BUNDLE="dev.justinf.NotiWindowExample"
 

@@ -6,13 +6,14 @@
 set -euo pipefail
 ITER="${1:-300}"
 OUT="${2:-$(mktemp -d -t farmhammer)}"
-SET="${FARM_DEVICE_SET:-$HOME/Library/Developer/BaguetteFarm}"
-FARM="$(cd "$(dirname "$0")/.." && pwd)/bin/farm"
+FARM="${FARM:-bakery}"; export FARM
+SET="$HOME/Library/Developer/Farms/$FARM"
+FARM_BIN="$(cd "$(dirname "$0")/.." && pwd)/bin/farm"
 mkdir -p "$OUT"
 : > "$OUT/mismatches.log"
 
 hammer() {  # $1 role  $2 expected WxH
-  local u; u=$("$FARM" udid "$1")
+  local u; u=$("$FARM_BIN" udid "$1")
   local bad=0 i dims
   for i in $(seq 1 "$ITER"); do
     dims=$(baguette describe-ui --udid "$u" --device-set "$SET" 2>/dev/null \

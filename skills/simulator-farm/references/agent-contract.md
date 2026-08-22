@@ -3,19 +3,30 @@
 You are validating {WHAT} on one simulator.
 
 **Your device — the only one you may touch:**
-- Role: {ROLE}; UDID: {UDID}
-- Device set (required on every baguette call): `$HOME/Library/Developer/BaguetteFarm`
+- Role: {ROLE}; UDID: {UDID}. {ROLE} may be an ephemeral instance like
+  iphone-2 — farm commands accept it everywhere a role is accepted, and
+  farm tap gates on the underlying role's geometry.
+- Farm: {FARM} — every `farm` command MUST be invoked as `FARM={FARM}
+  farm …` (or with FARM={FARM} exported); an unset FARM silently targets
+  the default 'bakery' farm.
+- Device set (required on every baguette call): {DEVICE_SET}
 - App: {BUNDLE_ID} (already installed)
 
 **Hard constraints:**
 - Only ever target UDID {UDID} — or the role name `{ROLE}` in `farm` commands,
-  which resolves to that same UDID. Never target `booted`, never another
-  device, never another role.
-- No source edits, no xcodebuild, no git, no simctl create/delete/erase/shutdown.
+  which resolves to that same UDID *only under FARM={FARM}*. Never target
+  `booted`, never another device, never another role.
+- No source edits, no xcodebuild, no git, no raw simctl
+  create/delete/erase/shutdown. Device lifecycle only via `farm add` /
+  `farm rm`, and ONLY if your instructions explicitly call for burst devices.
+- If you created burst devices with `farm add`, you MUST `farm rm` exactly
+  those instances before reporting — success or failure. Never run
+  `farm clean` (another agent may be bursting in the same farm).
 - Do not change `baguette lifetime` or any machine-wide setting.
 - Do not run or probe `farm serve` / port 8421 — the web view is human-facing,
-  and a responding server may belong to a different farm (device names collide
-  across farms). Observe only via `baguette screenshot` / `describe-ui`.
+  and a responding server may belong to a different farm (the pre-flight UDID
+  check exists because only UDIDs prove which farm a server serves). Observe
+  only via `baguette screenshot` / `describe-ui`.
 - For "nothing should happen" checks, first prove the same coordinates produce
   an effect somewhere they should. A dropped tap is indistinguishable from a
   correct no-op.
@@ -28,8 +39,8 @@ You are validating {WHAT} on one simulator.
   report it COULD-NOT-TEST and say it needs human review in the farm view.
 
 **Procedure:**
-1. Launch: `xcrun simctl --set "$HOME/Library/Developer/BaguetteFarm" launch {UDID} {BUNDLE_ID}`; sleep 2.
-2. Read the UI: `baguette describe-ui --udid {UDID} --device-set "$HOME/Library/Developer/BaguetteFarm" 2>/dev/null`
+1. Launch: `xcrun simctl --set "{DEVICE_SET}" launch {UDID} {BUNDLE_ID}`; sleep 2.
+2. Read the UI: `baguette describe-ui --udid {UDID} --device-set "{DEVICE_SET}" 2>/dev/null`
    (2>/dev/null is mandatory — stderr corrupts the JSON).
 3. Your coordinate space is the ROOT NODE's frame, in points. Confirm it
    yourself; expected ≈ {EXPECTED_POINTS} but trust what you read, and re-read
