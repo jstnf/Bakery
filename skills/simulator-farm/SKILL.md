@@ -1,6 +1,6 @@
 ---
 name: simulator-farm
-description: Use when validating iOS/iPadOS features, regression flows, or animations on simulators — drives the standing multi-device farm (iPhone/iPad/small-phone) headlessly via baguette, in parallel, without Simulator.app windows or focus hazards
+description: Use when validating iOS/iPadOS features, regression flows, or animations on simulators — drives named simulator farms (standing iPhone/iPad/small-phone trio plus ephemeral burst devices for parallel passes) headlessly via baguette, without Simulator.app windows or focus hazards
 ---
 
 # Simulator Farm
