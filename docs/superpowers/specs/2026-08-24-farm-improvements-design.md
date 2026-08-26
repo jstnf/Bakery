@@ -117,7 +117,7 @@ grows by 60% in this work.
 ## §2 · `farm clone`
 
 ```
-farm clone <source> [--as <instance>] [--to <farm>] [--replace] [--no-boot]
+farm clone <source> [--as <instance>] [--to <farm>] [--no-boot]
 ```
 
 `<source>` is a role, instance, or full device name in the current farm.
@@ -131,11 +131,28 @@ cleanup contract: whoever clones must `farm rm` exactly that instance.
 creates the set directory if absent; warns if that farm has no standing matrix,
 matching `farm add`'s existing warning).
 
-**`--as <instance>`** names the target explicitly. It may name a standing role.
-If the target slot is already occupied the command refuses unless `--replace`
-is given, which deletes the occupant first. This is the "restore the auth-dead
-`glass-iphone` from an authed template" path, and it is the only way this
-command can destroy a standing device.
+**`--as <instance>`** names the target explicitly, and may name a standing
+role. **If the target slot is occupied, the command refuses — always.** There
+is no override flag. `farm clone` never deletes a device.
+
+**Restoring an auth-dead standing device is therefore a deliberate two-step:**
+free the slot, then clone into it.
+
+```
+FARM=glass farm rm --standing iphone        # destroys glass-iphone
+FARM=bakery farm clone iphone --as iphone --to glass
+```
+
+`farm rm` refuses standing devices today, and `farm reset` — the only current
+alternative — empties the whole set. So the delete side needs an escape hatch,
+and `--standing` is it: it requires an explicit instance name, never fires from
+a bare `farm rm`, and refuses if the named instance is not in fact standing.
+The flag names the protection being overridden rather than reading as "push
+past whatever error appeared", so it cannot be typed reflexively.
+
+Splitting it this way keeps the destructive act in its own command with its own
+name on the transcript, instead of hiding behind a flag on a command whose job
+is to copy.
 
 **Boot-state handling.** `simctl` refuses to clone a booted device, so the
 command:
@@ -382,7 +399,11 @@ path (spike 6).
   degrades to the Print previewer, PNG only, URL payload unverifiable).
 
 **`references/agent-contract.md`** gains lines for tags, `--verify` modes,
-`--fresh`, and `farm record`, and the destructive-state rule.
+`--fresh`, and `farm record`, and the destructive-state rule. It also gains an
+explicit prohibition: **`farm rm --standing` is orchestrator-only.** The
+contract already limits agents to `farm add` / `farm rm` for their own
+ephemerals; the new flag can destroy a standing device another agent is driving,
+so it belongs to whoever owns the farm, not to a dispatched agent.
 
 **New files:** `docs/upstream/07-stream-emits-no-frames.md` (spike 2) and
 `docs/findings/2026-08-24-farm-latency-and-clone.md` (spikes 1 and 3, with the
@@ -396,8 +417,13 @@ real farm:
 
 - `tests/clone-smoke.sh` — clone within a set and across sets; assert keychain
   `md5` equality against the source, tag propagation, refusal on an occupied
-  target without `--replace`, and that a booted source is **restored to booted**
-  afterward (including when the clone itself fails).
+  target (with no flag able to override it), and that a booted source is
+  **restored to booted** afterward (including when the clone itself fails).
+- `tests/rm-standing-smoke.sh` — `farm rm --standing <instance>` deletes a
+  standing device; a bare `farm rm` on the same instance still refuses;
+  `--standing` with no instance refuses; `--standing` naming an ephemeral
+  refuses; the full free-then-clone two-step restores a standing slot from a
+  template in another farm.
 - `tests/tag-smoke.sh` — set, list, unset; `status --json` surfacing; tag files
   deleted by `rm` and `clean`.
 - `tests/ui-smoke.sh` — all four knobs set and read back, including Reduce
