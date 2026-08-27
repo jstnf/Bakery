@@ -41,7 +41,23 @@ cmd_ui() {
         shift 2 ;;
       --content-size)
         [ $# -ge 2 ] || { echo "farm: --content-size needs a value" >&2; exit 1; }
-        content_size="$2"; shift 2 ;;
+        # Validated client-side against the documented enum (`xcrun simctl ui
+        # <udid> content_size` --help text) because simctl will NOT catch a
+        # bad value for us: `simctl ui <udid> content_size <garbage>` prints
+        # "Invalid argument" but exits 0 and leaves the setting unchanged —
+        # an exit-code-driven check (see the post-call guard below) cannot
+        # detect that, so a typo here would otherwise silently no-op and an
+        # agent measuring "no layout change" would report a false result
+        # against the app under test. Exact-match case, not a bracket range
+        # — bracket ranges are locale-collated on this machine.
+        case "$2" in
+          extra-small|small|medium|large|extra-large|extra-extra-large|extra-extra-extra-large|\
+          accessibility-medium|accessibility-large|accessibility-extra-large|\
+          accessibility-extra-extra-large|accessibility-extra-extra-extra-large)
+            content_size="$2" ;;
+          *) echo "farm: content-size must be one of extra-small, small, medium, large, extra-large, extra-extra-large, extra-extra-extra-large, accessibility-medium, accessibility-large, accessibility-extra-large, accessibility-extra-extra-large, accessibility-extra-extra-extra-large (got '$2')" >&2; exit 1 ;;
+        esac
+        shift 2 ;;
       --reduce-motion)
         [ $# -ge 2 ] || { echo "farm: --reduce-motion needs a value" >&2; exit 1; }
         case "$2" in on|off) reduce_motion="$2" ;;

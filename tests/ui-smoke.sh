@@ -72,13 +72,20 @@ check "multiple knobs in one call" $?
   | jq -e '.appearance=="light" and .content_size=="large" and .increase_contrast=="disabled" and .reduce_motion=="off"' >/dev/null
 check "reset-ui restores all four" $?
 
-# 8. an invalid content size is silently ignored by simctl on Xcode 26.5:
-# verified directly that `simctl ui <udid> content_size enormous` prints
-# "Invalid argument" to stdout but exits 0 and leaves the device's setting
-# unchanged. cmd_ui's own error path is exit-code driven, so it cannot
-# detect this — the important guarantee left standing is that device state
-# is not corrupted by garbage input, which is what this asserts.
-"$FARM_BIN" ui small-2 --content-size enormous >/dev/null 2>&1
+# 8. an invalid content size is refused, not swallowed. simctl itself won't
+# catch this for us — verified directly that `simctl ui <udid> content_size
+# enormous` prints "Invalid argument" to stdout but exits 0 and leaves the
+# device's setting unchanged, so an exit-code-driven check on the simctl
+# call can't detect a bad value. lib/ui.sh instead validates --content-size
+# client-side against the documented enum before the device is even
+# resolved, so this refusal happens before any simctl call at all.
+out=$("$FARM_BIN" ui small-2 --content-size enormous 2>&1); rc=$?
+[ $rc -ne 0 ] && printf '%s\n' "$out" | grep -q "content-size must be one of"
+check "invalid content size refused with nonzero exit" $?
+
+# Kept alongside the refusal check as a belt-and-suspenders regression guard:
+# even if client-side validation were ever weakened or bypassed, device
+# state must not silently drift to a bogus value.
 "$FARM_BIN" ui small-2 | jq -e '.content_size == "large"' >/dev/null
 check "invalid content size leaves device state unchanged" $?
 

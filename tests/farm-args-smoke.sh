@@ -178,6 +178,10 @@ check_contains "ui rejects a bad reduce-motion value" "reduce-motion must be on 
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --bogus
 check_contains "ui rejects unknown options" "unknown ui option"
 
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --content-size enormous
+check_contains "ui rejects a bad content-size" "content-size must be one of"
+[ "$rc" -ne 0 ] || { echo "FAIL: bad content-size accepted"; fails=$((fails + 1)); }
+
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" reset-ui
 check_contains "reset-ui with no target shows usage" "usage: farm reset-ui"
 
