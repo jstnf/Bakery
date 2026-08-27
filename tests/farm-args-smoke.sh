@@ -34,6 +34,16 @@ run env FARM='Bad_Name' "$FARM_BIN" status
 check_contains "invalid farm name refused" "invalid farm name"
 [ "$rc" -ne 0 ] || { echo "FAIL: invalid farm name accepted"; fails=$((fails + 1)); }
 
+# Pins the locale-collation bug: under a locale where bash's bracket-range
+# matching is case-insensitive (e.g. LANG=en_US.UTF-8), [a-z0-9-] alone also
+# matches uppercase, so an all-uppercase name with no OTHER invalid character
+# is the case that actually exercises the bug — Bad_Name above is rejected by
+# its underscore regardless of locale.
+run env FARM='BADNAME' "$FARM_BIN" status
+check_contains "all-uppercase farm name refused" "invalid farm name"
+[ "$rc" -ne 0 ] || { echo "FAIL: all-uppercase farm name accepted"; fails=$((fails + 1)); }
+rm -rf "$HOME/Library/Developer/Farms/BADNAME"
+
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" udid bogusrole
 check_contains "unknown role lists catalog" "catalog: iphone ipad small"
 

@@ -3,12 +3,26 @@
 # shell options; setting them here would also apply to any test that sources
 # this module directly).
 
+valid_farm_name() {   # $1 = candidate farm name → 0 valid, 1 invalid
+  # Locale-scoped: under LANG=en_US.UTF-8 (this machine's default), bash's
+  # bracket-range collation is locale-aware, so an unscoped [a-z0-9-] here
+  # would also match uppercase (e.g. "BADNAME" would pass). `local` confines
+  # LC_ALL=C to this function's execution and is restored on return — do NOT
+  # hoist this to a process-wide LC_ALL in bin/farm or any module: lib/tap.sh's
+  # clock-matching regex depends on literal non-ASCII characters (U+202F,
+  # U+00A0), which a global C locale risks breaking.
+  local LC_ALL=C
+  case "$1" in
+    ""|-*|*[!a-z0-9-]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
 FARM="${FARM:-bakery}"
-case "$FARM" in
-  ""|-*|*[!a-z0-9-]*)
-    echo "farm: invalid farm name '$FARM' (must match ^[a-z0-9][a-z0-9-]*$)" >&2
-    exit 1 ;;
-esac
+valid_farm_name "$FARM" || {
+  echo "farm: invalid farm name '$FARM' (must match ^[a-z0-9][a-z0-9-]*$)" >&2
+  exit 1
+}
 FARMS_ROOT="$HOME/Library/Developer/Farms"
 FARM_SET="$FARMS_ROOT/$FARM"
 RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-26-5"
