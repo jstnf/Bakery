@@ -98,15 +98,31 @@ cmd_add() {
 }
 
 cmd_rm() {
-  [ $# -ge 1 ] || { echo "usage: farm rm <instance…>" >&2; exit 1; }
+  local standing=0
+  if [ "${1:-}" = "--standing" ]; then standing=1; shift; fi
+
+  if [ "$standing" -eq 1 ] && [ $# -ne 1 ]; then
+    echo "farm: --standing takes exactly one instance — it destroys a standing" >&2
+    echo "      device, so name it explicitly." >&2
+    exit 1
+  fi
+  [ $# -ge 1 ] || { echo "usage: farm rm <instance…>   |   farm rm --standing <instance>" >&2; exit 1; }
+
   local t inst u
   for t in "$@"; do
     inst=$(instance_of "$t")
+    require_instance "$inst"
     if is_standing "$inst"; then
-      echo "farm: refusing to rm standing device '$inst' — only 'farm reset' deletes standing devices" >&2
+      if [ "$standing" -eq 0 ]; then
+        echo "farm: refusing to rm standing device '$inst' — pass --standing to destroy" >&2
+        echo "      it (then 'farm clone' or 'farm up' to refill the slot), or use" >&2
+        echo "      'farm reset' to empty the whole set." >&2
+        exit 1
+      fi
+    elif [ "$standing" -eq 1 ]; then
+      echo "farm: '$inst' is not a standing device — drop --standing" >&2
       exit 1
     fi
-    require_instance "$inst"
     u=$(udid_for "$inst")
     [ -n "$u" ] || { echo "farm: no device '$inst' in farm '$FARM'" >&2; exit 1; }
     simctl shutdown "$u" 2>/dev/null || true

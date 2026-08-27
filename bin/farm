@@ -31,7 +31,8 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
   farms                           list farms under ~/Library/Developer/Farms
   udid <target>                   print one UDID (target: role | instance | full name)
   add <role> [N] [--json]         create + boot N ephemeral devices (default 1); names get -2, -3, …
-  rm <instance…>                  shutdown + delete ephemerals (refuses standing devices)
+  rm <instance…>                  shutdown + delete ephemerals
+  rm --standing <instance>        destroy ONE standing device (orchestrator only)
   tag <target> [k=v…] [--rm <k>]  read or set device tags (authed=…, dead=…, owner=…)
   clone <src> [--as <inst>] [--to <farm>] [--no-boot]
                                   copy a device (keychain included) to a new instance or farm

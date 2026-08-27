@@ -135,6 +135,21 @@ check_contains "clone --as with no value refused" "needs an instance"
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" clone iphone --bogus
 check_contains "clone rejects unknown options" "unknown clone option"
 
+# --- Task 4 checks: rm --standing guard rails ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" rm iphone
+check_contains "bare rm of a standing device still refuses" "refusing to rm standing"
+check_contains "refusal names the --standing escape hatch" "\-\-standing"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" rm --standing
+check_contains "--standing with no instance refused" "exactly one instance"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" rm --standing iphone ipad
+check_contains "--standing with two instances refused" "exactly one instance"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" rm --standing iphone-2
+check_contains "--standing on an ephemeral refused" "not a standing device"
+
 # cleanup: simctl list may have materialized an empty set dir for the scratch farm
 rm -rf "$HOME/Library/Developer/Farms/$SCRATCH_FARM"
 
