@@ -1,0 +1,140 @@
+# common.sh — farm identity, role catalog, device lookup. Sourced by bin/farm.
+# Sourced, never executed: no shebang, no `set -euo pipefail` (bin/farm owns
+# shell options; setting them here would also apply to any test that sources
+# this module directly).
+
+FARM="${FARM:-bakery}"
+case "$FARM" in
+  ""|-*|*[!a-z0-9-]*)
+    echo "farm: invalid farm name '$FARM' (must match ^[a-z0-9][a-z0-9-]*$)" >&2
+    exit 1 ;;
+esac
+FARMS_ROOT="$HOME/Library/Developer/Farms"
+FARM_SET="$FARMS_ROOT/$FARM"
+RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-26-5"
+
+# Role catalog: role → device type + MEASURED portrait reference geometry.
+# The farm-tap geometry gate keys on reference_points_for, so adding a role
+# REQUIRES a measured value: boot one device of the type, run describe-ui in
+# portrait, and record the root frame here as WxH. Keep CATALOG, the two
+# case tables, and this comment in sync.
+CATALOG=(iphone ipad small)
+
+# Standing matrix: always-ready devices, identical in every farm. Anything in
+# a set that is NOT named <farm>-<standing role> is ephemeral by definition.
+STANDING=(iphone ipad small)
+
+devicetype_for() {
+  case "$1" in
+    iphone) echo com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro ;;
+    ipad)   echo com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB ;;
+    small)  echo com.apple.CoreSimulator.SimDeviceType.iPhone-16e ;;
+    *)      return 1 ;;
+  esac
+}
+
+reference_points_for() {
+  case "$1" in
+    iphone) echo "402x874" ;;
+    ipad)   echo "1032x1376" ;;
+    small)  echo "390x844" ;;
+    *)      return 1 ;;
+  esac
+}
+
+name_for() { echo "$FARM-$1"; }          # $1 = instance: "iphone" or "iphone-2"
+
+instance_of() {                          # full name or instance → instance
+  local t="$1"
+  case "$t" in "$FARM"-*) t="${t#"$FARM"-}" ;; esac
+  echo "$t"
+}
+
+role_of() { echo "$1" | sed -E 's/-[0-9]+$//'; }   # "iphone-2" → "iphone"
+
+is_standing() {                          # $1 = instance
+  local r
+  for r in "${STANDING[@]}"; do [ "$1" = "$r" ] && return 0; done
+  return 1
+}
+
+require_role() {
+  devicetype_for "$1" >/dev/null 2>&1 \
+    || { echo "farm: unknown role '$1' (catalog: ${CATALOG[*]})" >&2; exit 1; }
+}
+
+require_instance() { require_role "$(role_of "$1")"; }
+
+simctl() { xcrun simctl --set "$FARM_SET" "$@"; }
+
+udid_for() {
+  simctl list devices -j 2>/dev/null \
+    | jq -r --arg n "$(name_for "$1")" \
+        '[.devices[][] | select(.name == $n) | .udid] | first // empty' || true
+}
+
+state_for() {
+  simctl list devices -j 2>/dev/null \
+    | jq -r --arg n "$(name_for "$1")" \
+        '[.devices[][] | select(.name == $n) | .state] | first // empty' || true
+}
+
+all_devices_tsv() {   # every device in this farm's set: name<TAB>udid per line
+  simctl list devices -j 2>/dev/null \
+    | jq -r '.devices[][] | [.name, .udid] | @tsv' || true
+}
+
+ensure_created() {   # $1 = role → echoes udid
+  local u; u=$(udid_for "$1")
+  if [ -z "$u" ]; then
+    u=$(simctl create "$(name_for "$1")" "$(devicetype_for "$1")" "$RUNTIME")
+    echo "created $1 → $u" >&2
+  fi
+  echo "$u"
+}
+
+emit_device_json() {   # $1 = instance, $2 = tier
+  jq -nc --arg inst "$1" --arg tier "$2" --arg role "$(role_of "$1")" \
+    --arg name "$(name_for "$1")" --arg udid "$(udid_for "$1")" \
+    --arg state "$(state_for "$1")" \
+    '{instance:$inst, role:$role, tier:$tier, name:$name,
+      udid:(if $udid=="" then null else $udid end),
+      state:(if $state=="" then "missing" else $state end)}'
+}
+
+print_device_row() {   # $1 = instance, $2 = tier
+  local u s; u=$(udid_for "$1"); s=$(state_for "$1")
+  printf '%-12s %-10s %-22s %-38s %s\n' \
+    "$1" "$2" "$(name_for "$1")" "${u:-—}" "${s:-missing}"
+}
+
+ephemeral_instances() {   # every non-standing device in the set, as instances
+  local name udid
+  while IFS=$'\t' read -r name udid; do
+    [ -n "$name" ] || continue
+    local inst; inst=$(instance_of "$name")
+    is_standing "$inst" || echo "$inst"
+  done < <(all_devices_tsv)
+}
+
+targets_from_args() {   # echoes instances; no args = every device in the farm
+  if [ $# -eq 0 ]; then
+    local name udid
+    while IFS=$'\t' read -r name udid; do
+      if [ -n "$name" ]; then instance_of "$name"; fi
+    done < <(all_devices_tsv)
+  else
+    local t
+    for t in "$@"; do
+      local inst; inst=$(instance_of "$t")
+      require_instance "$inst"
+      echo "$inst"
+    done
+  fi
+}
+
+resolve_or_die() {   # $1 = instance
+  local u; u=$(udid_for "$1")
+  [ -n "$u" ] || { echo "farm: '$1' not created in farm '$FARM' — run 'farm up' (standing) or 'farm add <role>' (ephemeral)" >&2; exit 1; }
+  echo "$u"
+}

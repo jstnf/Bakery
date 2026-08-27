@@ -1,0 +1,235 @@
+# lifecycle.sh — farm and device lifecycle commands (status, farms, add, rm,
+# clean, up, down, reset, serve, udid). Sourced by bin/farm.
+
+cmd_status() {
+  local ver; ver=$(baguette --version)
+  local ephemerals; ephemerals=$(ephemeral_instances)
+  if [ "${1:-}" = "--json" ]; then
+    {
+      for inst in "${STANDING[@]}"; do emit_device_json "$inst" standing; done
+      while IFS= read -r inst; do
+        if [ -n "$inst" ]; then emit_device_json "$inst" ephemeral; fi
+      done <<< "$ephemerals"
+    } | jq -sc --arg baguette "$ver" --arg farm "$FARM" --arg set "$FARM_SET" \
+          '{farm:$farm, baguette:$baguette, deviceSet:$set, devices:.}'
+  else
+    echo "farm '$FARM' — baguette $ver — set: $FARM_SET"
+    for inst in "${STANDING[@]}"; do print_device_row "$inst" standing; done
+    while IFS= read -r inst; do
+      if [ -n "$inst" ]; then print_device_row "$inst" ephemeral; fi
+    done <<< "$ephemerals"
+  fi
+}
+
+cmd_farms() {
+  [ -d "$FARMS_ROOT" ] || { echo "no farms under $FARMS_ROOT" >&2; exit 0; }
+  local d name js total booted marker
+  for d in "$FARMS_ROOT"/*/; do
+    [ -d "$d" ] || continue
+    name=$(basename "$d")
+    # Intentionally bypasses the simctl() wrapper (scoped to $FARM_SET) — this
+    # enumerates every farm's set read-only, not just the current one.
+    js=$(xcrun simctl --set "$d" list devices -j 2>/dev/null) || js='{"devices":{}}'
+    total=$(printf '%s' "$js" | jq '[.devices[][]] | length')
+    booted=$(printf '%s' "$js" | jq '[.devices[][] | select(.state=="Booted")] | length')
+    marker=""; [ "$name" = "$FARM" ] && marker="   ← current"
+    printf '%-24s %2d device(s), %d booted%s\n' "$name" "$total" "$booted" "$marker"
+  done
+}
+
+cmd_add() {
+  [ $# -ge 1 ] || { echo "usage: farm add <role> [N] [--json]" >&2; exit 1; }
+  local role="$1"; shift
+  require_role "$role"
+  local n=1 json=0
+  if [ $# -gt 0 ] && [[ "$1" =~ ^[0-9]+$ ]]; then n="$1"; shift; fi
+  if [ "${1:-}" = "--json" ]; then json=1; shift; fi
+  [ $# -eq 0 ] || { echo "usage: farm add <role> [N] [--json]" >&2; exit 1; }
+  mkdir -p "$FARM_SET"
+  if [ -z "$(udid_for "${STANDING[0]}")" ]; then
+    echo "farm: warning — standing matrix not created in farm '$FARM' (run 'farm up'); is FARM='$FARM' the farm you meant?" >&2
+  fi
+
+  # Serialize concurrent `farm add`s in this farm: the scan-for-next-slot +
+  # simctl create + boot sequence below is not atomic, and two racing adds
+  # could both land on the same "-k" slot and end up driving one device.
+  local lock="$FARM_SET/.add.lock" tries=0
+  until mkdir "$lock" 2>/dev/null; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 60 ]; then
+      echo "farm: timed out waiting for the add-lock at $lock — if no 'farm" >&2
+      echo "      add' is actually running in farm '$FARM', clear it with:" >&2
+      echo "      rmdir '$lock'" >&2
+      exit 3
+    fi
+    sleep 0.5
+  done
+  trap 'rmdir "$FARM_SET/.add.lock" 2>/dev/null' EXIT
+
+  local i k inst u
+  for i in $(seq 1 "$n"); do
+    k=2
+    while [ -n "$(udid_for "$role-$k")" ]; do k=$((k + 1)); done
+    inst="$role-$k"
+    u=$(simctl create "$(name_for "$inst")" "$(devicetype_for "$role")" "$RUNTIME")
+    echo "created $inst → $u" >&2
+    baguette boot --udid "$u" --device-set "$FARM_SET" >&2
+    if [ "$json" -eq 1 ]; then
+      jq -nc --arg inst "$inst" --arg role "$role" --arg name "$(name_for "$inst")" \
+        --arg udid "$u" --arg state "$(state_for "$inst")" \
+        '{instance:$inst, role:$role, name:$name, udid:$udid, state:$state}'
+    fi
+  done
+}
+
+cmd_rm() {
+  [ $# -ge 1 ] || { echo "usage: farm rm <instance…>" >&2; exit 1; }
+  local t inst u
+  for t in "$@"; do
+    inst=$(instance_of "$t")
+    if is_standing "$inst"; then
+      echo "farm: refusing to rm standing device '$inst' — only 'farm reset' deletes standing devices" >&2
+      exit 1
+    fi
+    require_instance "$inst"
+    u=$(udid_for "$inst")
+    [ -n "$u" ] || { echo "farm: no device '$inst' in farm '$FARM'" >&2; exit 1; }
+    simctl shutdown "$u" 2>/dev/null || true
+    simctl delete "$u"
+    echo "deleted $inst ($u)" >&2
+  done
+}
+
+cmd_clean() {
+  [ $# -eq 0 ] || { echo "usage: farm clean" >&2; exit 1; }
+  local count=0 name udid
+  while IFS=$'\t' read -r name udid; do
+    [ -n "$name" ] || continue
+    is_standing "$(instance_of "$name")" && continue
+    simctl shutdown "$udid" 2>/dev/null || true
+    simctl delete "$udid"
+    echo "cleaned $name ($udid)" >&2
+    count=$((count + 1))
+  done < <(all_devices_tsv)
+  echo "farm '$FARM': $count ephemeral device(s) removed" >&2
+}
+
+cmd_up() {
+  mkdir -p "$FARM_SET"
+  for role in "${STANDING[@]}"; do
+    local u; u=$(ensure_created "$role")
+    [ -n "$u" ] || { echo "farm: failed to create $role" >&2; exit 1; }
+    if [ "$(state_for "$role")" != "Booted" ]; then
+      echo "booting $role (headless)…" >&2
+      baguette boot --udid "$u" --device-set "$FARM_SET" >&2
+    fi
+  done
+  if baguette lifetime 2>/dev/null | grep -q "shuts the device down"; then
+    echo "note: Simulator.app lifetime would shut devices down on quit;" >&2
+    echo "      run 'baguette lifetime --detach' (machine-wide) to keep the farm up." >&2
+  fi
+  cmd_status
+}
+
+cmd_down() {
+  if [ $# -gt 0 ] && ! { [ $# -eq 1 ] && [ "$1" = "--clean" ]; }; then
+    echo "usage: farm down [--clean]" >&2; exit 1
+  fi
+  [ "${1:-}" = "--clean" ] && cmd_clean
+  simctl shutdown all
+  echo "farm '$FARM' shut down (standing devices kept)" >&2
+}
+
+cmd_reset() {
+  mkdir -p "$FARM_SET"
+  simctl shutdown all 2>/dev/null || true
+  simctl delete all
+  echo "farm set emptied" >&2
+  for role in "${STANDING[@]}"; do ensure_created "$role" >/dev/null; done
+  echo "matrix recreated (not booted — run 'farm up')" >&2
+}
+
+cmd_serve() {
+  local port="${FARM_PORT:-8421}" mode="fg" pidfile="$FARM_SET/.serve.pid"
+  case "${1:-}" in
+    --detach) mode="detach" ;;
+    --stop)   mode="stop" ;;
+    "")       ;;
+    *) echo "usage: farm serve [--detach|--stop]" >&2; exit 1 ;;
+  esac
+
+  if [ "$mode" = "stop" ]; then
+    if [ -f "$pidfile" ]; then
+      local pid; pid=$(cat "$pidfile")
+      if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true; rm -f "$pidfile"
+        echo "farm: serve (pid $pid) stopped" >&2; exit 0
+      fi
+      rm -f "$pidfile"
+      echo "farm: removed stale pidfile (pid $pid not running)" >&2; exit 0
+    fi
+    if lsof -ti ":${port}" >/dev/null 2>&1; then
+      echo "farm: no pidfile; port ${port} held by pid $(lsof -ti ":${port}" | head -1) (not started with --detach?)" >&2
+    else
+      echo "farm: no pidfile and port ${port} is free — nothing to stop" >&2
+    fi
+    exit 1
+  fi
+
+  # Pre-flight: device names collide across farms by design, so a healthy
+  # server on this port is NOT proof it serves THIS farm — only UDIDs are.
+  local server_json
+  if server_json=$(curl -sf --max-time 5 "http://localhost:${port}/simulators.json"); then
+    local ours=""
+    for role in "${STANDING[@]}"; do
+      local u; u=$(udid_for "$role"); [ -n "$u" ] && ours="$ours $u"
+    done
+    local matched=0 total=0
+    for u in $ours; do
+      total=$((total + 1))
+      printf '%s' "$server_json" | jq -e --arg u "$u" \
+        '[.. | objects | select(.udid? == $u)] | length > 0' >/dev/null && matched=$((matched + 1))
+    done
+    if [ "$total" -gt 0 ] && [ "$matched" -eq "$total" ]; then
+      echo "farm: already serving farm '$FARM' — http://localhost:${port}/farm" >&2
+      exit 0
+    fi
+    echo "farm: port ${port} is serving a DIFFERENT device set — not farm '$FARM' (${matched}/${total} of its UDIDs found)." >&2
+    echo "      Retry with FARM_PORT=$((port + 1)) farm serve" >&2
+    exit 1
+  fi
+  if lsof -ti ":${port}" >/dev/null 2>&1; then
+    echo "farm: port ${port} is in use but didn't answer /simulators.json within 5s —" >&2
+    echo "      either a non-farm process or a saturated farm server. Check: lsof -nP -i :${port}" >&2
+    echo "      To serve this farm elsewhere: FARM_PORT=$((port + 1)) farm serve" >&2
+    exit 1
+  fi
+
+  if [ "$mode" = "detach" ]; then
+    nohup baguette serve --device-set "$FARM_SET" --port "$port" >/dev/null 2>&1 &
+    local pid=$!
+    disown
+    echo "$pid" > "$pidfile"
+    local i
+    for i in $(seq 1 20); do
+      if curl -sf --max-time 1 "http://localhost:${port}/simulators.json" >/dev/null; then
+        echo "farm '$FARM' view: http://localhost:${port}/farm (pid $pid, detached)" >&2
+        exit 0
+      fi
+      sleep 0.5
+    done
+    kill "$pid" 2>/dev/null || true; rm -f "$pidfile"
+    echo "farm: detached serve did not answer within 10s — killed" >&2
+    exit 1
+  fi
+
+  echo "farm '$FARM' view: http://localhost:${port}/farm" >&2
+  exec baguette serve --device-set "$FARM_SET" --port "$port"
+}
+
+cmd_udid() {
+  [ $# -eq 1 ] || { echo "usage: farm udid <role|instance|full-name>" >&2; exit 1; }
+  local inst; inst=$(instance_of "$1")
+  require_instance "$inst"
+  resolve_or_die "$inst"
+}
