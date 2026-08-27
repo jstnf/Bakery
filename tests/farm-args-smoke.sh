@@ -179,7 +179,10 @@ run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --bogus
 check_contains "ui rejects unknown options" "unknown ui option"
 
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --content-size enormous
-check_contains "ui rejects a bad content-size" "content-size must be one of"
+check_contains "ui rejects a bad content-size" "content-size must be increment, decrement, or one of"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --content-size increment
+check_contains "ui accepts content-size increment (validated, device resolution reached)" "not created in farm"
 [ "$rc" -ne 0 ] || { echo "FAIL: bad content-size accepted"; fails=$((fails + 1)); }
 
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" reset-ui

@@ -80,7 +80,7 @@ check "reset-ui restores all four" $?
 # client-side against the documented enum before the device is even
 # resolved, so this refusal happens before any simctl call at all.
 out=$("$FARM_BIN" ui small-2 --content-size enormous 2>&1); rc=$?
-[ $rc -ne 0 ] && printf '%s\n' "$out" | grep -q "content-size must be one of"
+[ $rc -ne 0 ] && printf '%s\n' "$out" | grep -q "content-size must be increment, decrement, or one of"
 check "invalid content size refused with nonzero exit" $?
 
 # Kept alongside the refusal check as a belt-and-suspenders regression guard:
@@ -88,6 +88,15 @@ check "invalid content size refused with nonzero exit" $?
 # state must not silently drift to a bogus value.
 "$FARM_BIN" ui small-2 | jq -e '.content_size == "large"' >/dev/null
 check "invalid content size leaves device state unchanged" $?
+
+# 9. increment/decrement are valid content-size values (steps relative to
+# the current size, per --help), not desired_size literals — the allow-list
+# initially missed these and hard-rejected a capability that worked before
+# client-side validation was added. small-2 is at "large" here (checks 7-8
+# left it there); standard order is ... medium, large, extra-large ..., so
+# incrementing from large must land on extra-large.
+"$FARM_BIN" ui small-2 --content-size increment | jq -e '(.content_size|ascii_downcase) == "extra-large"' >/dev/null
+check "content-size increment steps the size up" $?
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ui-smoke: ALL OK"; else

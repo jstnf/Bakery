@@ -17,14 +17,28 @@ ui_reduce_motion_set() {   # $1 = udid, $2 = true|false
 
 ui_read() {   # $1 = udid → JSON on stdout
   local app cs ic rm
-  app=$(simctl ui "$1" appearance 2>/dev/null | tr -d '\n')
-  cs=$(simctl ui "$1" content_size 2>/dev/null | tr -d '\n')
-  ic=$(simctl ui "$1" increase_contrast 2>/dev/null | tr -d '\n')
-  rm=$(simctl spawn "$1" defaults read "$RM_DOMAIN" "$RM_KEY" 2>/dev/null | tr -d '\n')
-  [ -n "$rm" ] || rm=0
+  # Every read below is `X=$(cmd | tr ...) || true`. Under bin/farm's
+  # `set -euo pipefail`, a bare unguarded assignment-from-pipeline is exactly
+  # what set -e kills on sight: pipefail makes the whole pipe's exit status
+  # the failing command's status (e.g. `defaults read` exits 1 when the key
+  # was never written, or `simctl ui` exits nonzero mid-boot or on an
+  # unsupported platform), and since the statement isn't inside any
+  # if/&&/|| it aborts ui_read immediately with NO output — worse than a
+  # wrong value, because a caller can't tell a dead read from a real one.
+  # `|| true` neutralizes the abort; emptiness (never a value simctl or
+  # `defaults read` produces on success) is then the failure signal, which
+  # we report as "unknown" below rather than letting it decay into a
+  # plausible-looking default.
+  app=$(simctl ui "$1" appearance 2>/dev/null | tr -d '\n') || true
+  cs=$(simctl ui "$1" content_size 2>/dev/null | tr -d '\n') || true
+  ic=$(simctl ui "$1" increase_contrast 2>/dev/null | tr -d '\n') || true
+  rm=$(simctl spawn "$1" defaults read "$RM_DOMAIN" "$RM_KEY" 2>/dev/null | tr -d '\n') || true
+  [ -n "$app" ] || app="unknown"
+  [ -n "$cs" ]  || cs="unknown"
+  [ -n "$ic" ]  || ic="unknown"
   jq -nc --arg a "$app" --arg c "$cs" --arg i "$ic" --arg r "$rm" \
     '{appearance:$a, content_size:$c, increase_contrast:$i,
-      reduce_motion:(if $r == "1" then "on" else "off" end)}'
+      reduce_motion:(if $r == "1" then "on" elif $r == "0" then "off" else "unknown" end)}'
 }
 
 cmd_ui() {
@@ -50,12 +64,16 @@ cmd_ui() {
         # agent measuring "no layout change" would report a false result
         # against the app under test. Exact-match case, not a bracket range
         # — bracket ranges are locale-collated on this machine.
+        # `increment`/`decrement` are also valid per --help: they step the
+        # size by one increment without the caller needing to know the
+        # current value — not desired_size literals, so listed separately.
         case "$2" in
+          increment|decrement|\
           extra-small|small|medium|large|extra-large|extra-extra-large|extra-extra-extra-large|\
           accessibility-medium|accessibility-large|accessibility-extra-large|\
           accessibility-extra-extra-large|accessibility-extra-extra-extra-large)
             content_size="$2" ;;
-          *) echo "farm: content-size must be one of extra-small, small, medium, large, extra-large, extra-extra-large, extra-extra-extra-large, accessibility-medium, accessibility-large, accessibility-extra-large, accessibility-extra-extra-large, accessibility-extra-extra-extra-large (got '$2')" >&2; exit 1 ;;
+          *) echo "farm: content-size must be increment, decrement, or one of extra-small, small, medium, large, extra-large, extra-extra-large, extra-extra-extra-large, accessibility-medium, accessibility-large, accessibility-extra-large, accessibility-extra-extra-large, accessibility-extra-extra-extra-large (got '$2')" >&2; exit 1 ;;
         esac
         shift 2 ;;
       --reduce-motion)
