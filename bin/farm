@@ -45,6 +45,11 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
   tap <target> <x> <y> [--retries N] [--duration s]
                                   verified tap: a11y diff on stdout,
                                   exit 0=change 1=no-effect 2=geometry-refused 3=tool-failure
+  ui <target> [--appearance light|dark] [--content-size <s>]
+     [--reduce-motion on|off] [--increase-contrast on|off]
+                                  read (no flags) or set per-device UI settings
+  reset-ui <target> [--terminate <bundle-id>]
+                                  light / large / contrast off / motion on
   serve [--detach|--stop]         single-window live view; --detach survives the shell, --stop kills it
   down [--clean]                  shut down all devices; --clean deletes ephemerals first
   reset                           delete EVERYTHING in the set, recreate standing (not booted)
@@ -67,6 +72,8 @@ case "$cmd" in
   launch)    cmd_launch "$@" ;;
   terminate) cmd_terminate "$@" ;;
   tap)       cmd_tap "$@" ;;
+  ui)        cmd_ui "$@" ;;
+  reset-ui)  cmd_reset_ui "$@" ;;
   serve)     cmd_serve "$@" ;;
   down)      cmd_down "$@" ;;
   reset)     cmd_reset ;;

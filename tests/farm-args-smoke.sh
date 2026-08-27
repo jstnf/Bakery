@@ -161,6 +161,26 @@ check_contains "launch --fresh with no bundle shows usage" "usage: farm launch"
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" install /nonexistent.app
 check_contains "install still validates the app path first" "no .app bundle"
 
+# --- Task 7 checks: ui argument handling ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui
+check_contains "ui with no target shows usage" "usage: farm ui"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone-2
+check_contains "ui on a missing device refused" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --appearance sideways
+check_contains "ui rejects a bad appearance" "appearance must be light or dark"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --reduce-motion maybe
+check_contains "ui rejects a bad reduce-motion value" "reduce-motion must be on or off"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --bogus
+check_contains "ui rejects unknown options" "unknown ui option"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" reset-ui
+check_contains "reset-ui with no target shows usage" "usage: farm reset-ui"
+
 # cleanup: simctl list may have materialized an empty set dir for the scratch farm
 rm -rf "$HOME/Library/Developer/Farms/$SCRATCH_FARM"
 
