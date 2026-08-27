@@ -100,6 +100,13 @@ all_devices_tsv() {   # every device in this farm's set: name<TAB>udid per line
     | jq -r '.devices[][] | [.name, .udid] | @tsv' || true
 }
 
+udid_in_set() {   # $1 = device set path, $2 = full device name → udid or empty
+  # Intentionally bypasses the simctl() wrapper (scoped to $FARM_SET): clone
+  # has to look into a DESTINATION farm's set, which by definition is not ours.
+  xcrun simctl --set "$1" list devices -j 2>/dev/null \
+    | jq -r --arg n "$2" '[.devices[][] | select(.name == $n) | .udid] | first // empty' || true
+}
+
 ensure_created() {   # $1 = role → echoes udid
   local u; u=$(udid_for "$1")
   if [ -z "$u" ]; then

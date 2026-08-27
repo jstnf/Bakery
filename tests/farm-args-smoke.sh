@@ -118,6 +118,23 @@ check_contains "tag unknown role lists catalog" "catalog: iphone ipad small"
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" tag
 check_contains "tag with no target shows usage" "usage: farm tag"
 
+# --- Task 3 checks: clone argument handling ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" clone
+check_contains "clone with no source shows usage" "usage: farm clone"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" clone iphone
+check_contains "clone of a missing source refused" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" clone iphone --to 'Bad_Farm'
+check_contains "clone rejects an invalid destination farm" "invalid farm name"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" clone iphone --as
+check_contains "clone --as with no value refused" "needs an instance"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" clone iphone --bogus
+check_contains "clone rejects unknown options" "unknown clone option"
+
 # cleanup: simctl list may have materialized an empty set dir for the scratch farm
 rm -rf "$HOME/Library/Developer/Farms/$SCRATCH_FARM"
 

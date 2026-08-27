@@ -33,6 +33,8 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
   add <role> [N] [--json]         create + boot N ephemeral devices (default 1); names get -2, -3, …
   rm <instance…>                  shutdown + delete ephemerals (refuses standing devices)
   tag <target> [k=v…] [--rm <k>]  read or set device tags (authed=…, dead=…, owner=…)
+  clone <src> [--as <inst>] [--to <farm>] [--no-boot]
+                                  copy a device (keychain included) to a new instance or farm
   clean                           delete ALL ephemerals in this farm
   install <path/to/.app> [tgt…]   install to every device in the farm, or named targets
   launch <bundle-id> [tgt…]       launch app
@@ -56,6 +58,7 @@ case "$cmd" in
   add)       cmd_add "$@" ;;
   rm)        cmd_rm "$@" ;;
   tag)       cmd_tag "$@" ;;
+  clone)     cmd_clone "$@" ;;
   clean)     cmd_clean ;;
   install)   cmd_install "$@" ;;
   launch)    cmd_launch "$@" ;;
