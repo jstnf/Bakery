@@ -150,6 +150,17 @@ check_contains "--standing with two instances refused" "exactly one instance"
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" rm --standing iphone-2
 check_contains "--standing on an ephemeral refused" "not a standing device"
 
+# --- Task 6 checks: launch determinism ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch --fresh com.example.x
+check_contains "launch --fresh parses and reaches target resolution" "no devices in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch --fresh
+check_contains "launch --fresh with no bundle shows usage" "usage: farm launch"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" install /nonexistent.app
+check_contains "install still validates the app path first" "no .app bundle"
+
 # cleanup: simctl list may have materialized an empty set dir for the scratch farm
 rm -rf "$HOME/Library/Developer/Farms/$SCRATCH_FARM"
 
