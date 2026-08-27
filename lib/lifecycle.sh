@@ -23,6 +23,13 @@ cmd_status() {
 
 cmd_farms() {
   [ -d "$FARMS_ROOT" ] || { echo "no farms under $FARMS_ROOT" >&2; exit 0; }
+  # This listing is routinely piped into `grep -q`/`head`, which close their
+  # read end as soon as they're satisfied — often before every farm below has
+  # been printed (e.g. matching farm 4 of 5). Without ignoring SIGPIPE here,
+  # this function's next write after that hangup kills the whole `farm farms`
+  # process (exit 141), and pipefail in the CALLER then reports the pipeline
+  # as failed even though the reader already got the line it wanted.
+  trap '' PIPE
   local d name js total booted marker
   for d in "$FARMS_ROOT"/*/; do
     [ -d "$d" ] || continue
@@ -30,10 +37,17 @@ cmd_farms() {
     # Intentionally bypasses the simctl() wrapper (scoped to $FARM_SET) — this
     # enumerates every farm's set read-only, not just the current one.
     js=$(xcrun simctl --set "$d" list devices -j 2>/dev/null) || js='{"devices":{}}'
-    total=$(printf '%s' "$js" | jq '[.devices[][]] | length')
-    booted=$(printf '%s' "$js" | jq '[.devices[][] | select(.state=="Booted")] | length')
+    # A non-zero exit isn't the only failure mode: under concurrent
+    # CoreSimulatorService load, simctl can exit 0 with empty or truncated
+    # stdout. Validate the VALUE is parseable JSON, not just the exit status.
+    printf '%s' "$js" | jq . >/dev/null 2>&1 || js='{"devices":{}}'
     marker=""; [ "$name" = "$FARM" ] && marker="   ← current"
-    printf '%-24s %2d device(s), %d booted%s\n' "$name" "$total" "$booted" "$marker"
+    if total=$(printf '%s' "$js" | jq '[.devices[][]] | length' 2>/dev/null) \
+        && booted=$(printf '%s' "$js" | jq '[.devices[][] | select(.state=="Booted")] | length' 2>/dev/null); then
+      printf '%-24s %2d device(s), %d booted%s\n' "$name" "$total" "$booted" "$marker" || true
+    else
+      printf '%-24s (device set unreadable)%s\n' "$name" "$marker" || true
+    fi
   done
 }
 
