@@ -56,6 +56,49 @@ button's frame from a previous occurrence's `describe-ui`, then trigger +
 tap as one `baguette input` newline-JSON stream (single process, no CLI
 startup jitter between events).
 
+**Typing into a system `.searchable` bar:** tap the collapsed search field,
+wait ~1s for the keyboard, then `baguette type --udid $U --device-set … --text
+"your query"`. Do NOT drive it per-character through `baguette input` — one
+session burned several attempts rediscovering that a naive single call typed
+nothing, when `baguette type` (and `baguette paste`, for non-ASCII) have
+existed all along. `type` rejects non-ASCII and dead-key characters; use
+`paste` for those.
+
+**Cloning an authed device before a destructive pass:** any check that signs
+out, wipes state, or reinstalls runs on a copy.
+
+```
+FARM=glass farm clone iphone            # → glass-iphone-2, keychain included
+FARM=glass farm tag iphone-2 owner=task9
+… run the destructive check on iphone-2 …
+FARM=glass farm rm iphone-2
+```
+
+The clone shuts the source down for ~3s and re-boots it — expect a brief blip
+if a human is watching that device in `farm serve`.
+
+**Restoring an auth-dead standing device from another farm's template:**
+
+```
+FARM=glass  farm rm --standing iphone
+FARM=bakery farm clone iphone --as iphone --to glass
+```
+
+Orchestrator-only. `farm clone` never deletes anything, so freeing the slot is
+a deliberate separate act.
+
+**Toggling Reduce Motion.** `simctl ui` has no Reduce Motion option; this pair
+does the job and propagates live to a running app:
+
+```
+xcrun simctl --set "$SET" spawn $U defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+xcrun simctl --set "$SET" spawn $U notifyutil -p com.apple.Accessibility.ReduceMotionEnabledChanged
+```
+
+Static screenshots under-prove motion claims regardless — "no spring overshoot"
+is not visible in a still. Use the inspecting-ios-simulator-animations skill for
+motion assertions, and report a screenshot-only motion check as qualitative.
+
 ## Evidence economics (measured)
 
 Across six verification-heavy agent runs, reading screenshots back consumed
@@ -89,3 +132,31 @@ fields carrying the device's logical size, e.g.
 `{"type":"touch1-down","x":160,"y":319,"width":402,"height":874}` — events
 without them are rejected. Pace inter-event timing by pacing stdin (sleep
 between printf lines inside one piped block).
+
+## Choosing verification fixtures
+
+**Pick fixtures by PROPERTY at run time, never by hardcoded ID.** Live data
+drifts under you: inside 48 hours of one plan being written, Chainsaw Man went
+FINISHED (215+ → 232 chapters), Frieren finished airing, and Cowboy Bebop's
+display title shortened below the 3-line threshold a test depended on. Three
+fixture IDs, three drifts, each costing an agent a discovery loop.
+
+Write the brief as "a currently-airing title", "a finished title with a title
+long enough to wrap to 3 lines" — then find one through Discover or Search at
+the start of the pass and report which one you used. The property is the
+requirement; the ID is an implementation detail with an expiry date.
+
+## Environmental limits (not bugs — do not debug these)
+
+- **WKWebView media playback does not complete headlessly.** YouTube embeds
+  never reach playback on the farm even with host network confirmed reachable
+  and an app-side origin fix in place. The farm can verify wiring and fallback
+  UI; a playback claim needs a physical device. Report it COULD-NOT-TEST, not
+  FAIL.
+- **Share-sheet consumers are thin on the simulator image.** There is no Notes
+  app, so "share to Notes and confirm the PNG and URL land" degrades to the
+  Print previewer — which shows the PNG but leaves the URL payload
+  unverifiable. Check what the share sheet actually offers before writing a
+  check that depends on a specific target.
+- **AX/HID fatigue after ~20 minutes** of continuous driving on one device: see
+  the entry under `## Session hygiene`.
