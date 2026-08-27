@@ -97,6 +97,17 @@ run env FARM="$SCRATCH_FARM" "$FARM_BIN" status --json
 check_rc "status --json exits 0" 0
 check_contains "status --json names the farm" "\"farm\":\"$SCRATCH_FARM\""
 
+# --- Task 2 checks: tag argument handling ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tag iphone-2
+check_contains "tag on missing device refused" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tag bogusrole authed=x
+check_contains "tag unknown role lists catalog" "catalog: iphone ipad small"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tag
+check_contains "tag with no target shows usage" "usage: farm tag"
+
 # cleanup: simctl list may have materialized an empty set dir for the scratch farm
 rm -rf "$HOME/Library/Developer/Farms/$SCRATCH_FARM"
 

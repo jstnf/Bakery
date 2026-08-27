@@ -44,11 +44,13 @@ reference_points_for() {
 
 name_for() { echo "$FARM-$1"; }          # $1 = instance: "iphone" or "iphone-2"
 
-instance_of() {                          # full name or instance → instance
-  local t="$1"
-  case "$t" in "$FARM"-*) t="${t#"$FARM"-}" ;; esac
+instance_of_in_farm() {                  # $1 = farm, $2 = full name or instance
+  local t="$2"
+  case "$t" in "$1"-*) t="${t#"$1"-}" ;; esac
   echo "$t"
 }
+
+instance_of() { instance_of_in_farm "$FARM" "$1"; }   # full name or instance → instance
 
 role_of() { echo "$1" | sed -E 's/-[0-9]+$//'; }   # "iphone-2" → "iphone"
 
@@ -94,18 +96,21 @@ ensure_created() {   # $1 = role → echoes udid
 }
 
 emit_device_json() {   # $1 = instance, $2 = tier
+  local u; u=$(udid_for "$1")
   jq -nc --arg inst "$1" --arg tier "$2" --arg role "$(role_of "$1")" \
-    --arg name "$(name_for "$1")" --arg udid "$(udid_for "$1")" \
+    --arg name "$(name_for "$1")" --arg udid "$u" \
     --arg state "$(state_for "$1")" \
+    --argjson tags "$(tags_read "$u")" \
     '{instance:$inst, role:$role, tier:$tier, name:$name,
       udid:(if $udid=="" then null else $udid end),
-      state:(if $state=="" then "missing" else $state end)}'
+      state:(if $state=="" then "missing" else $state end),
+      tags:$tags}'
 }
 
 print_device_row() {   # $1 = instance, $2 = tier
   local u s; u=$(udid_for "$1"); s=$(state_for "$1")
-  printf '%-12s %-10s %-22s %-38s %s\n' \
-    "$1" "$2" "$(name_for "$1")" "${u:-—}" "${s:-missing}"
+  printf '%-12s %-10s %-22s %-38s %-10s %s\n' \
+    "$1" "$2" "$(name_for "$1")" "${u:-—}" "${s:-missing}" "$(tags_flat "$u")"
 }
 
 ephemeral_instances() {   # every non-standing device in the set, as instances
@@ -138,3 +143,25 @@ resolve_or_die() {   # $1 = instance
   [ -n "$u" ] || { echo "farm: '$1' not created in farm '$FARM' — run 'farm up' (standing) or 'farm add <role>' (ephemeral)" >&2; exit 1; }
   echo "$u"
 }
+
+# --- tags: free-form per-device annotations, keyed by UDID -------------------
+# Keyed by UDID, not name, so a clone copies state explicitly (see farm clone)
+# rather than inheriting whatever a reused name used to mean.
+
+tags_dir()  { echo "$FARM_SET/.tags"; }
+tags_file() { echo "$FARM_SET/.tags/$1.json"; }   # $1 = udid
+
+tags_read() {   # $1 = udid → JSON object on stdout; {} when unset or unknown
+  local f
+  [ -n "$1" ] || { echo '{}'; return 0; }
+  f=$(tags_file "$1")
+  if [ -f "$f" ]; then cat "$f"; else echo '{}'; fi
+}
+
+tags_flat() {   # $1 = udid → "k=v,k=v" for the table, or "—" when empty
+  local s
+  s=$(tags_read "$1" | jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
+  if [ -n "$s" ]; then echo "$s"; else echo "—"; fi
+}
+
+tags_delete() { [ -n "$1" ] && rm -f "$(tags_file "$1")"; return 0; }   # $1 = udid

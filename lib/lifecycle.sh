@@ -14,6 +14,7 @@ cmd_status() {
           '{farm:$farm, baguette:$baguette, deviceSet:$set, devices:.}'
   else
     echo "farm '$FARM' — baguette $ver — set: $FARM_SET"
+    printf '%-12s %-10s %-22s %-38s %-10s %s\n' INSTANCE TIER NAME UDID STATE TAGS
     for inst in "${STANDING[@]}"; do print_device_row "$inst" standing; done
     while IFS= read -r inst; do
       if [ -n "$inst" ]; then print_device_row "$inst" ephemeral; fi
@@ -110,6 +111,7 @@ cmd_rm() {
     [ -n "$u" ] || { echo "farm: no device '$inst' in farm '$FARM'" >&2; exit 1; }
     simctl shutdown "$u" 2>/dev/null || true
     simctl delete "$u"
+    tags_delete "$u"
     echo "deleted $inst ($u)" >&2
   done
 }
@@ -122,6 +124,7 @@ cmd_clean() {
     is_standing "$(instance_of "$name")" && continue
     simctl shutdown "$udid" 2>/dev/null || true
     simctl delete "$udid"
+    tags_delete "$udid"
     echo "cleaned $name ($udid)" >&2
     count=$((count + 1))
   done < <(all_devices_tsv)
@@ -158,6 +161,7 @@ cmd_reset() {
   mkdir -p "$FARM_SET"
   simctl shutdown all 2>/dev/null || true
   simctl delete all
+  rm -rf "$FARM_SET/.tags"
   echo "farm set emptied" >&2
   for role in "${STANDING[@]}"; do ensure_created "$role" >/dev/null; done
   echo "matrix recreated (not booted — run 'farm up')" >&2
