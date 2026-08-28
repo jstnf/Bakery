@@ -45,9 +45,9 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
   tap <target> <x> <y> [--verify a11y|screenshot|none] [--retries N] [--duration s]
                                   verified tap; a11y (default) diffs the
                                   accessibility tree, screenshot diffs pixels
-                                  below the status bar (~6x faster, and the
-                                  only mode that sees a11y-invisible controls),
-                                  none just delivers.
+                                  between the status bar and home indicator
+                                  (~6x faster, and the only mode that sees
+                                  a11y-invisible controls), none just delivers.
                                   exit 0=change 1=no-effect 2=geometry-refused 3=tool-failure
   ui <target> [--appearance light|dark] [--content-size <s>]
      [--reduce-motion on|off] [--increase-contrast on|off]

@@ -1,11 +1,14 @@
 # tap.sh — verified tap command (a11y-diff gated). Sourced by bin/farm.
 
-crop_below_band() {   # $1 = in.jpg, $2 = out.jpg, $3 = band height in PIXELS
+# Crops OUT both the status-bar band (top) and the home-indicator band
+# (bottom) before the md5 compare, so neither the clock tick nor the home
+# indicator's idle/touch brightness change reads as a false "pixels changed".
+crop_bands() {   # $1 = in.jpg, $2 = out.jpg, $3 = top band PIXELS, $4 = bottom band PIXELS
   local w h
   w=$(sips -g pixelWidth "$1" 2>/dev/null | awk '/pixelWidth:/{print $2}')
   h=$(sips -g pixelHeight "$1" 2>/dev/null | awk '/pixelHeight:/{print $2}')
   [ -n "$w" ] && [ -n "$h" ] || return 1
-  sips -c $((h - $3)) "$w" --cropOffset "$3" 0 "$1" --out "$2" >/dev/null 2>&1
+  sips -c $((h - $3 - $4)) "$w" --cropOffset "$3" 0 "$1" --out "$2" >/dev/null 2>&1
 }
 
 cmd_tap() {
@@ -54,9 +57,10 @@ cmd_tap() {
 
   if [ "$verify" = "screenshot" ]; then
     [ -n "$role" ] || { echo "farm: --verify screenshot needs a role, not a raw UDID (no pixel reference)" >&2; exit 3; }
-    local pxref band
+    local pxref status_band_pt home_band_px
     pxref=$(reference_pixels_for "$role")
-    band=$(status_band_for "$role")
+    status_band_pt=$(status_band_pt_for "$role")
+    home_band_px=$(home_band_px_for "$role")
 
     local w; w=$(mktemp -d -t farmtapshot)
     trap 'rm -rf "$w"' EXIT
@@ -66,16 +70,20 @@ cmd_tap() {
     local predims
     predims=$(sips -g pixelWidth -g pixelHeight "$w/pre.jpg" 2>/dev/null \
       | awk '/pixelWidth:/{ww=$2} /pixelHeight:/{hh=$2} END{print ww "x" hh}')
+    [[ "$predims" =~ ^[0-9]+x[0-9]+$ ]] \
+      || { echo "farm: could not read pre-tap screenshot dimensions" >&2; exit 3; }
     if [ "$predims" != "$pxref" ]; then
       echo "farm: geometry sanity FAILED for $role: screenshot $predims, expected $pxref — refusing to tap" >&2
       exit 2
     fi
-    # Band is in points; the screenshot is native pixels. Derive the scale from
-    # the reference tables rather than hardcoding 2x/3x per role.
+    # status_band_pt is in points; the screenshot is native pixels. Derive the
+    # scale from the reference tables rather than hardcoding 2x/3x per role.
+    # home_band_px is ALREADY native pixels (see home_band_px_for) — it must
+    # NOT be multiplied by dev_scale.
     local ptref; ptref=$(reference_points_for "$role")
     local dev_scale=$(( ${pxref%x*} / ${ptref%x*} ))
-    local band_px=$(( band * dev_scale ))
-    crop_below_band "$w/pre.jpg" "$w/pre-crop.jpg" "$band_px" \
+    local status_band_px=$(( status_band_pt * dev_scale ))
+    crop_bands "$w/pre.jpg" "$w/pre-crop.jpg" "$status_band_px" "$home_band_px" \
       || { echo "farm: sips crop failed" >&2; exit 3; }
 
     local attempt=0
@@ -89,7 +97,16 @@ cmd_tap() {
       sleep 0.4
       baguette screenshot --udid "$udid" --device-set "$FARM_SET" --scale 1 -o "$w/post.jpg" 2>/dev/null \
         || { echo "farm: screenshot failed post-tap" >&2; exit 3; }
-      crop_below_band "$w/post.jpg" "$w/post-crop.jpg" "$band_px" \
+      local postdims
+      postdims=$(sips -g pixelWidth -g pixelHeight "$w/post.jpg" 2>/dev/null \
+        | awk '/pixelWidth:/{ww=$2} /pixelHeight:/{hh=$2} END{print ww "x" hh}')
+      [[ "$postdims" =~ ^[0-9]+x[0-9]+$ ]] \
+        || { echo "farm: could not read post-tap screenshot dimensions" >&2; exit 3; }
+      if [ "$postdims" != "$predims" ]; then
+        echo "farm: geometry changed mid-verify ($predims -> $postdims) — verification untrustworthy" >&2
+        exit 2
+      fi
+      crop_bands "$w/post.jpg" "$w/post-crop.jpg" "$status_band_px" "$home_band_px" \
         || { echo "farm: sips crop failed post-tap" >&2; exit 3; }
       if [ "$(md5 -q "$w/pre-crop.jpg")" != "$(md5 -q "$w/post-crop.jpg")" ]; then
         echo "farm: pixels changed below the status bar after $attempt tap(s) at ($x,$y) on $inst" >&2

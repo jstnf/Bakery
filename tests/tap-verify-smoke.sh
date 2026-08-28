@@ -54,6 +54,13 @@ check "screenshot mode reports a change on a real navigation (exit 0)" $?
 
 # 2. A tap into dead space changes nothing. Retries are what make this slow,
 #    so ask for none. Exit 1 is the expected verdict, not a failure.
+#    Settle first: check 1's navigation push transition is still finishing
+#    its large-title/nav-bar layout a beat after the 0.4s farm-tap already
+#    waited (observed directly: capturing immediately here catches a few
+#    dozen still-settling rows near the nav bar, unrelated to this tap,
+#    confirmed to vanish with a short wait) — without this, check 2 measures
+#    check 1's leftover animation, not its own tap.
+sleep 1.5
 "$FARM_BIN" tap small-2 5 400 --verify screenshot --retries 0 >/dev/null 2>&1
 [ $? -eq 1 ]
 check "screenshot mode reports no-effect on dead space (exit 1)" $?
@@ -62,13 +69,13 @@ check "screenshot mode reports no-effect on dead space (exit 1)" $?
 #    change. Repeating the no-op proves nothing here — the clock only ticks
 #    once a minute — so check the geometry directly: the clock's bottom edge in
 #    PIXELS must sit inside the masked band. band_pt comes from
-#    status_band_for in lib/common.sh, not a hardcoded literal, so this test
+#    status_band_pt_for in lib/common.sh, not a hardcoded literal, so this test
 #    tracks whatever Step 1 actually measured.
 clock_pt=$(baguette describe-ui --udid "$udid" --device-set "$SET" 2>/dev/null \
   | jq -r '[.. | objects | select(has("role"))
             | select((.label // "") | test("^[0-9]{1,2}:[0-9]{2}([\\s  ]?[AP]M)?$"))
             | ((.frame.y + .frame.height) | ceil)] | max // 0')
-band_pt=$( . "$REPO/lib/common.sh" >/dev/null 2>&1; status_band_for small )
+band_pt=$( . "$REPO/lib/common.sh" >/dev/null 2>&1; status_band_pt_for small )
 [ "$clock_pt" -gt 0 ] && [ "$clock_pt" -le "$band_pt" ]
 check "status-bar clock sits inside the masked band ($clock_pt pt <= $band_pt pt)" $?
 
