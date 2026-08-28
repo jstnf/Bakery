@@ -199,6 +199,23 @@ check_contains "tap --verify with no value refused" "needs a mode"
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10 --verify none
 check_contains "tap --verify none still resolves the device first" "not created in farm"
 
+# --- Task 9 checks: record argument handling ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" record
+check_contains "record with no target shows usage" "usage: farm record"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" record iphone
+check_contains "record without -o refused" "record needs -o"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" record iphone -o /tmp/x --tap 100
+check_contains "record --tap needs x,y" "tap needs x,y"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" record iphone -o /tmp/x --frames abc
+check_contains "record --frames rejects non-numeric offsets" "frames must be a comma-separated list"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" record iphone -o /tmp/x
+check_contains "record on a missing device refused" "not created in farm"
+
 # cleanup: simctl list may have materialized an empty set dir for the scratch farm
 rm -rf "$HOME/Library/Developer/Farms/$SCRATCH_FARM"
 
