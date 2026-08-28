@@ -180,13 +180,24 @@ check_contains "ui rejects unknown options" "unknown ui option"
 
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --content-size enormous
 check_contains "ui rejects a bad content-size" "content-size must be increment, decrement, or one of"
+[ "$rc" -ne 0 ] || { echo "FAIL: bad content-size accepted"; fails=$((fails + 1)); }
 
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --content-size increment
 check_contains "ui accepts content-size increment (validated, device resolution reached)" "not created in farm"
-[ "$rc" -ne 0 ] || { echo "FAIL: bad content-size accepted"; fails=$((fails + 1)); }
 
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" reset-ui
 check_contains "reset-ui with no target shows usage" "usage: farm reset-ui"
+
+# --- Task 8 checks: tap verify modes ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10 --verify bogus
+check_contains "tap rejects an unknown verify mode" "verify must be a11y, screenshot, or none"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10 --verify
+check_contains "tap --verify with no value refused" "needs a mode"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10 --verify none
+check_contains "tap --verify none still resolves the device first" "not created in farm"
 
 # cleanup: simctl list may have materialized an empty set dir for the scratch farm
 rm -rf "$HOME/Library/Developer/Farms/$SCRATCH_FARM"

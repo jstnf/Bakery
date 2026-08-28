@@ -30,7 +30,7 @@ RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-26-5"
 # Role catalog: role → device type + MEASURED portrait reference geometry.
 # The farm-tap geometry gate keys on reference_points_for, so adding a role
 # REQUIRES a measured value: boot one device of the type, run describe-ui in
-# portrait, and record the root frame here as WxH. Keep CATALOG, the two
+# portrait, and record the root frame here as WxH. Keep CATALOG, the four
 # case tables, and this comment in sync.
 CATALOG=(iphone ipad small)
 
@@ -52,6 +52,32 @@ reference_points_for() {
     iphone) echo "402x874" ;;
     ipad)   echo "1032x1376" ;;
     small)  echo "390x844" ;;
+    *)      return 1 ;;
+  esac
+}
+
+# Native screenshot pixel dimensions at --scale 1. Used by `farm tap --verify
+# screenshot` for its geometry gate, which cannot afford a 1.8s describe-ui.
+# Same rule as reference_points_for: adding a role REQUIRES a measurement.
+reference_pixels_for() {
+  case "$1" in
+    iphone) echo "1206x2622" ;;
+    ipad)   echo "2064x2752" ;;
+    small)  echo "1170x2532" ;;
+    *)      return 1 ;;
+  esac
+}
+
+# Status-bar band height in POINTS, masked out before comparing screenshots:
+# the clock ticks once a minute and would register as a spurious change. This
+# is the pixel-mode equivalent of the clock-label filter in the a11y diff.
+# Measured as the clock label's bottom edge (describe-ui), rounded up to the
+# next multiple of 2: iphone 43->44, ipad 25->26, small 35->36.
+status_band_for() {
+  case "$1" in
+    iphone) echo 44 ;;
+    ipad)   echo 26 ;;
+    small)  echo 36 ;;
     *)      return 1 ;;
   esac
 }
