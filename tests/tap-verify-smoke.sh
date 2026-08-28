@@ -53,17 +53,32 @@ set -- $row; rx="$1"; ry="$2"
 check "screenshot mode reports a change on a real navigation (exit 0)" $?
 
 # 2. A tap into dead space changes nothing. Retries are what make this slow,
-#    so ask for none. Exit 1 is the expected verdict, not a failure.
+#    so ask for none. Exit 1 is the expected verdict, not a failure. This is
+#    the ONLY check in this suite that can catch a false exit 0 from
+#    bottom-band (home-indicator) noise — a genuine change fails EVERY
+#    iteration, but an intermittent brightness/settle flip can pass a single
+#    run by luck while the defect still ships. Loop it 5x and require exit 1
+#    every time.
 #    Settle first: check 1's navigation push transition is still finishing
 #    its large-title/nav-bar layout a beat after the 0.4s farm-tap already
 #    waited (observed directly: capturing immediately here catches a few
 #    dozen still-settling rows near the nav bar, unrelated to this tap,
 #    confirmed to vanish with a short wait) — without this, check 2 measures
-#    check 1's leftover animation, not its own tap.
+#    check 1's leftover animation, not its own tap. (farm tap's own
+#    quiescence gate now also guards against this in general use; the sleep
+#    here removes the confound so this canary isolates bottom-band noise
+#    specifically, rather than exercising the quiescence gate instead.)
 sleep 1.5
-"$FARM_BIN" tap small-2 5 400 --verify screenshot --retries 0 >/dev/null 2>&1
-[ $? -eq 1 ]
-check "screenshot mode reports no-effect on dead space (exit 1)" $?
+noeffect_ok=0
+for i in 1 2 3 4 5; do
+  "$FARM_BIN" tap small-2 5 400 --verify screenshot --retries 0 >/dev/null 2>&1
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "  (loop $i/5: exit $rc, expected 1)"
+    noeffect_ok=1
+  fi
+done
+check "screenshot mode reports no-effect on dead space, 5/5 loops (exit 1)" "$noeffect_ok"
 
 # 3. The mask must actually cover the clock, or a minute rollover reads as a
 #    change. Repeating the no-op proves nothing here — the clock only ticks
