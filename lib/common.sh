@@ -30,7 +30,7 @@ RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-26-5"
 # Role catalog: role → device type + MEASURED portrait reference geometry.
 # The farm-tap geometry gate keys on reference_points_for, so adding a role
 # REQUIRES a measured value: boot one device of the type, run describe-ui in
-# portrait, and record the root frame here as WxH. Keep CATALOG, the two
+# portrait, and record the root frame here as WxH. Keep CATALOG, the five
 # case tables, and this comment in sync.
 CATALOG=(iphone ipad small)
 
@@ -52,6 +52,72 @@ reference_points_for() {
     iphone) echo "402x874" ;;
     ipad)   echo "1032x1376" ;;
     small)  echo "390x844" ;;
+    *)      return 1 ;;
+  esac
+}
+
+# Native screenshot pixel dimensions at --scale 1. Used by `farm tap --verify
+# screenshot` for its geometry gate, which cannot afford a 1.8s describe-ui.
+# Same rule as reference_points_for: adding a role REQUIRES a measurement.
+reference_pixels_for() {
+  case "$1" in
+    iphone) echo "1206x2622" ;;
+    ipad)   echo "2064x2752" ;;
+    small)  echo "1170x2532" ;;
+    *)      return 1 ;;
+  esac
+}
+
+# Status-bar band height in POINTS (unit is in the name — see home_band_px_for
+# below, which is PIXELS; the two are numerically unrelated and must never be
+# compared or summed without converting one to the other's unit first), masked
+# out before comparing screenshots: the clock ticks once a minute and would
+# register as a spurious change. This is the pixel-mode equivalent of the
+# clock-label filter in the a11y diff. Measured as the clock label's bottom
+# edge (describe-ui), rounded up to the next multiple of 2:
+# iphone 43->44, ipad 25->26, small 35->36.
+status_band_pt_for() {
+  case "$1" in
+    iphone) echo 44 ;;
+    ipad)   echo 26 ;;
+    small)  echo 36 ;;
+    *)      return 1 ;;
+  esac
+}
+
+# Home-indicator band height in native PIXELS (unit is in the name — see
+# status_band_pt_for above, which is POINTS). Masked out along with the status
+# bar before comparing screenshots: the home indicator dims on idle and
+# brightens on touch, and farm tap's pre-tap capture (idle) vs 0.4s-post-tap
+# capture (just touched) straddles exactly that transition — a plain
+# byte-equality compare reads the brightness change as a false "something
+# moved" (screenshot mode is meant to report a NO-OP as exit 1; the direction
+# of this failure is a false exit 0, i.e. a false confirmation of an
+# ineffective tap, which is the one direction this primitive must never get
+# wrong).
+#
+# iphone value is taken directly from a field report of screenshot-regression
+# tooling on the same device type (iPhone 17 Pro): 44 native px. small shares
+# iphone's device pixel ratio (3x — both 1170-2622-class native height at
+# 390/402pt width bases, see reference_pixels_for/reference_points_for), so
+# the same measurement is reused as-is rather than re-derived. ipad is 2x, so
+# the value is scaled down proportionally from the shared 3x measurement
+# (44px / 3 * 2 = 29.3, rounded up to the next even number): 30.
+#
+# NOT independently confirmed per role by a local bottom-band screenshot diff:
+# repeated idle-then-tap screenshot pairs captured here via `baguette
+# screenshot` on booted iphone and small devices came back pixel-identical
+# (or differed only inside the already-masked status-bar band) — this harness
+# did not reproduce the artifact directly. The mask is applied defensively on
+# the strength of the field report, which used a different capture pipeline;
+# it costs nothing when the device doesn't exhibit the effect and prevents a
+# false exit 0 when it does. If a role's home-indicator noise is ever observed
+# directly in this harness, replace its estimate below with that measurement.
+home_band_px_for() {
+  case "$1" in
+    iphone) echo 44 ;;
+    ipad)   echo 30 ;;
+    small)  echo 44 ;;
     *)      return 1 ;;
   esac
 }
