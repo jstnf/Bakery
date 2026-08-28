@@ -15,6 +15,27 @@ and deleted afterward. Admin is one Bash call via
 `/Users/justin/dev/ios/Bakery/bin/farm`; agents spend tokens driving and
 reading screens, not on device management.
 
+## Hard rules — read these before planning anything
+
+- **Do not rotate.** Post-rotation observation is untrustworthy on this build;
+  a rotation-dependent check can only be COULD-NOT-TEST. Full signature in
+  `## Rotation` below. Design the check around rotation from the start.
+- **`xcodebuild` cannot target farm-set devices.** They never appear in
+  `-showdestinations`. Unit tests run on a DEFAULT-set simulator; farm devices
+  install and launch prebuilt products only. Agents keep trying this.
+- **Any check that destroys app auth or state runs on a clone or an ephemeral,
+  never on a standing role.** `farm clone <role>` copies a device with its
+  keychain in ~3s; `farm add <role>` makes a pristine one. A sign-out test on a
+  standing device cost one session every signed-in check it had left, because
+  re-auth was a human-only web form.
+- **`farm install` and `farm launch` ARE sanctioned `simctl` wrappers.** The
+  "no raw simctl" rule is about device LIFECYCLE — `create`, `delete`, `erase`,
+  `shutdown`. Installing and launching apps through `farm` is the intended path.
+- **A plain `farm launch` against a running app does not restart it.** It is a
+  no-op that leaves the previous screen up, so a setting you just changed can
+  look like it never applied. `farm terminate <bundle-id>` first when you need
+  a clean process.
+
 ## Session flow
 
 1. `farm up` — idempotent; creates/boots whatever is missing. `farm status --json` for UDIDs.
@@ -119,6 +140,20 @@ reading screens, not on device management.
   point tap scaling, busy-main-thread drag-to-tap conversion, one-shot
   re-arm procedures, timing-window capture). Each was expensively
   rediscovered at least once; do not pay for them again.
+- **There is no `timeout(1)` binary on macOS.** Prompt-level `timeout 540 …`
+  advice fails, and an agent discovered that the hard way. Bound every farm and
+  `xcodebuild` call with your harness's own per-call tool timeout, and write
+  your report progressively so a stall leaves diagnosable evidence rather than
+  600 seconds of silence followed by a watchdog kill.
+- **A "Busy / failed preflight checks" launch failure gets one plain retry**
+  before you diagnose anything. Seen once, cleared on retry.
+- **Reading state is not free.** Measured per-call: `baguette screenshot`
+  ~300 ms, `tap` ~340 ms, `describe-ui` ~1.8 s. A verified `farm tap` spends
+  ~3.6 s in describe-ui alone, before any retry.
+- **A tap followed by a screenshot cannot sample a transition under ~600 ms.**
+  Two processes, ~300 ms of connect latency each; a 300 ms morph is over before
+  the second one attaches. Mid-transition evidence needs a recording and frame
+  extraction — never a hopefully-timed screenshot.
 
 ## Parallel safety — what is actually verified
 
@@ -212,6 +247,10 @@ a snap from a smooth move; sample finer.
 For timed gesture sequences use `baguette input` (newline-delimited JSON) —
 separate CLI invocations add startup jitter that smears timing.
 
+Note: `baguette stream` looks like the right tool for single-frame capture and
+is NOT — at 0.1.85 it emits its multipart header and then zero frames. See
+`docs/upstream/07-stream-emits-no-frames.md`.
+
 ## Machine-wide state (the set boundary does NOT cover these)
 
 - `baguette lifetime` — read before changing, restore after.
@@ -221,6 +260,13 @@ separate CLI invocations add startup jitter that smears timing.
   farm-prefixed (`bakery-iphone` vs `scratch-iphone`), so name collisions
   across farms are gone; `farm serve`'s pre-flight still compares UDIDs as
   defense in depth — don't hand-roll port checks.
+- Accessibility UI settings are per-device, NOT machine-wide: appearance,
+  content size, increase contrast, and Reduce Motion affect only the device you
+  set them on, and all four propagate to a RUNNING app with no relaunch
+  (verified: a Settings row went 28pt → 96pt on a content-size change, and the
+  Reduce Motion toggle flipped live in the foregrounded app). If a setting
+  appears not to have applied, suspect a stale screen from a no-op `launch`
+  before suspecting preference caching.
 
 ## Reviewing agent reports
 

@@ -5,487 +5,23 @@
 # nothing here can touch the default Xcode simulators.
 set -euo pipefail
 
-FARM="${FARM:-bakery}"
-case "$FARM" in
-  ""|-*|*[!a-z0-9-]*)
-    echo "farm: invalid farm name '$FARM' (must match ^[a-z0-9][a-z0-9-]*$)" >&2
-    exit 1 ;;
-esac
-FARMS_ROOT="$HOME/Library/Developer/Farms"
-FARM_SET="$FARMS_ROOT/$FARM"
-RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-26-5"
+# Resolve this script through symlinks before deriving lib/. bin/farm is
+# invoked by absolute path by the skill, by relative path from tests/, and
+# ~/.claude/skills/simulator-farm is a symlink into this repo — so $0 and $PWD
+# are both unreliable here.
+_src="${BASH_SOURCE[0]}"
+while [ -L "$_src" ]; do
+  _dir=$(cd -P "$(dirname "$_src")" && pwd)
+  _src=$(readlink "$_src")
+  case "$_src" in /*) ;; *) _src="$_dir/$_src" ;; esac
+done
+FARM_ROOT=$(cd -P "$(dirname "$_src")/.." && pwd)
+unset _src _dir
 
-# Role catalog: role → device type + MEASURED portrait reference geometry.
-# The farm-tap geometry gate keys on reference_points_for, so adding a role
-# REQUIRES a measured value: boot one device of the type, run describe-ui in
-# portrait, and record the root frame here as WxH. Keep CATALOG, the two
-# case tables, and this comment in sync.
-CATALOG=(iphone ipad small)
-
-# Standing matrix: always-ready devices, identical in every farm. Anything in
-# a set that is NOT named <farm>-<standing role> is ephemeral by definition.
-STANDING=(iphone ipad small)
-
-devicetype_for() {
-  case "$1" in
-    iphone) echo com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro ;;
-    ipad)   echo com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB ;;
-    small)  echo com.apple.CoreSimulator.SimDeviceType.iPhone-16e ;;
-    *)      return 1 ;;
-  esac
-}
-
-reference_points_for() {
-  case "$1" in
-    iphone) echo "402x874" ;;
-    ipad)   echo "1032x1376" ;;
-    small)  echo "390x844" ;;
-    *)      return 1 ;;
-  esac
-}
-
-name_for() { echo "$FARM-$1"; }          # $1 = instance: "iphone" or "iphone-2"
-
-instance_of() {                          # full name or instance → instance
-  local t="$1"
-  case "$t" in "$FARM"-*) t="${t#"$FARM"-}" ;; esac
-  echo "$t"
-}
-
-role_of() { echo "$1" | sed -E 's/-[0-9]+$//'; }   # "iphone-2" → "iphone"
-
-is_standing() {                          # $1 = instance
-  local r
-  for r in "${STANDING[@]}"; do [ "$1" = "$r" ] && return 0; done
-  return 1
-}
-
-require_role() {
-  devicetype_for "$1" >/dev/null 2>&1 \
-    || { echo "farm: unknown role '$1' (catalog: ${CATALOG[*]})" >&2; exit 1; }
-}
-
-require_instance() { require_role "$(role_of "$1")"; }
-
-simctl() { xcrun simctl --set "$FARM_SET" "$@"; }
-
-udid_for() {
-  simctl list devices -j 2>/dev/null \
-    | jq -r --arg n "$(name_for "$1")" \
-        '[.devices[][] | select(.name == $n) | .udid] | first // empty' || true
-}
-
-state_for() {
-  simctl list devices -j 2>/dev/null \
-    | jq -r --arg n "$(name_for "$1")" \
-        '[.devices[][] | select(.name == $n) | .state] | first // empty' || true
-}
-
-all_devices_tsv() {   # every device in this farm's set: name<TAB>udid per line
-  simctl list devices -j 2>/dev/null \
-    | jq -r '.devices[][] | [.name, .udid] | @tsv' || true
-}
-
-ensure_created() {   # $1 = role → echoes udid
-  local u; u=$(udid_for "$1")
-  if [ -z "$u" ]; then
-    u=$(simctl create "$(name_for "$1")" "$(devicetype_for "$1")" "$RUNTIME")
-    echo "created $1 → $u" >&2
-  fi
-  echo "$u"
-}
-
-emit_device_json() {   # $1 = instance, $2 = tier
-  jq -nc --arg inst "$1" --arg tier "$2" --arg role "$(role_of "$1")" \
-    --arg name "$(name_for "$1")" --arg udid "$(udid_for "$1")" \
-    --arg state "$(state_for "$1")" \
-    '{instance:$inst, role:$role, tier:$tier, name:$name,
-      udid:(if $udid=="" then null else $udid end),
-      state:(if $state=="" then "missing" else $state end)}'
-}
-
-print_device_row() {   # $1 = instance, $2 = tier
-  local u s; u=$(udid_for "$1"); s=$(state_for "$1")
-  printf '%-12s %-10s %-22s %-38s %s\n' \
-    "$1" "$2" "$(name_for "$1")" "${u:-—}" "${s:-missing}"
-}
-
-ephemeral_instances() {   # every non-standing device in the set, as instances
-  local name udid
-  while IFS=$'\t' read -r name udid; do
-    [ -n "$name" ] || continue
-    local inst; inst=$(instance_of "$name")
-    is_standing "$inst" || echo "$inst"
-  done < <(all_devices_tsv)
-}
-
-cmd_status() {
-  local ver; ver=$(baguette --version)
-  local ephemerals; ephemerals=$(ephemeral_instances)
-  if [ "${1:-}" = "--json" ]; then
-    {
-      for inst in "${STANDING[@]}"; do emit_device_json "$inst" standing; done
-      while IFS= read -r inst; do
-        if [ -n "$inst" ]; then emit_device_json "$inst" ephemeral; fi
-      done <<< "$ephemerals"
-    } | jq -sc --arg baguette "$ver" --arg farm "$FARM" --arg set "$FARM_SET" \
-          '{farm:$farm, baguette:$baguette, deviceSet:$set, devices:.}'
-  else
-    echo "farm '$FARM' — baguette $ver — set: $FARM_SET"
-    for inst in "${STANDING[@]}"; do print_device_row "$inst" standing; done
-    while IFS= read -r inst; do
-      if [ -n "$inst" ]; then print_device_row "$inst" ephemeral; fi
-    done <<< "$ephemerals"
-  fi
-}
-
-cmd_farms() {
-  [ -d "$FARMS_ROOT" ] || { echo "no farms under $FARMS_ROOT" >&2; exit 0; }
-  local d name js total booted marker
-  for d in "$FARMS_ROOT"/*/; do
-    [ -d "$d" ] || continue
-    name=$(basename "$d")
-    # Intentionally bypasses the simctl() wrapper (scoped to $FARM_SET) — this
-    # enumerates every farm's set read-only, not just the current one.
-    js=$(xcrun simctl --set "$d" list devices -j 2>/dev/null) || js='{"devices":{}}'
-    total=$(printf '%s' "$js" | jq '[.devices[][]] | length')
-    booted=$(printf '%s' "$js" | jq '[.devices[][] | select(.state=="Booted")] | length')
-    marker=""; [ "$name" = "$FARM" ] && marker="   ← current"
-    printf '%-24s %2d device(s), %d booted%s\n' "$name" "$total" "$booted" "$marker"
-  done
-}
-
-cmd_add() {
-  [ $# -ge 1 ] || { echo "usage: farm add <role> [N] [--json]" >&2; exit 1; }
-  local role="$1"; shift
-  require_role "$role"
-  local n=1 json=0
-  if [ $# -gt 0 ] && [[ "$1" =~ ^[0-9]+$ ]]; then n="$1"; shift; fi
-  if [ "${1:-}" = "--json" ]; then json=1; shift; fi
-  [ $# -eq 0 ] || { echo "usage: farm add <role> [N] [--json]" >&2; exit 1; }
-  mkdir -p "$FARM_SET"
-  if [ -z "$(udid_for "${STANDING[0]}")" ]; then
-    echo "farm: warning — standing matrix not created in farm '$FARM' (run 'farm up'); is FARM='$FARM' the farm you meant?" >&2
-  fi
-
-  # Serialize concurrent `farm add`s in this farm: the scan-for-next-slot +
-  # simctl create + boot sequence below is not atomic, and two racing adds
-  # could both land on the same "-k" slot and end up driving one device.
-  local lock="$FARM_SET/.add.lock" tries=0
-  until mkdir "$lock" 2>/dev/null; do
-    tries=$((tries + 1))
-    if [ "$tries" -ge 60 ]; then
-      echo "farm: timed out waiting for the add-lock at $lock — if no 'farm" >&2
-      echo "      add' is actually running in farm '$FARM', clear it with:" >&2
-      echo "      rmdir '$lock'" >&2
-      exit 3
-    fi
-    sleep 0.5
-  done
-  trap 'rmdir "$FARM_SET/.add.lock" 2>/dev/null' EXIT
-
-  local i k inst u
-  for i in $(seq 1 "$n"); do
-    k=2
-    while [ -n "$(udid_for "$role-$k")" ]; do k=$((k + 1)); done
-    inst="$role-$k"
-    u=$(simctl create "$(name_for "$inst")" "$(devicetype_for "$role")" "$RUNTIME")
-    echo "created $inst → $u" >&2
-    baguette boot --udid "$u" --device-set "$FARM_SET" >&2
-    if [ "$json" -eq 1 ]; then
-      jq -nc --arg inst "$inst" --arg role "$role" --arg name "$(name_for "$inst")" \
-        --arg udid "$u" --arg state "$(state_for "$inst")" \
-        '{instance:$inst, role:$role, name:$name, udid:$udid, state:$state}'
-    fi
-  done
-}
-
-cmd_rm() {
-  [ $# -ge 1 ] || { echo "usage: farm rm <instance…>" >&2; exit 1; }
-  local t inst u
-  for t in "$@"; do
-    inst=$(instance_of "$t")
-    if is_standing "$inst"; then
-      echo "farm: refusing to rm standing device '$inst' — only 'farm reset' deletes standing devices" >&2
-      exit 1
-    fi
-    require_instance "$inst"
-    u=$(udid_for "$inst")
-    [ -n "$u" ] || { echo "farm: no device '$inst' in farm '$FARM'" >&2; exit 1; }
-    simctl shutdown "$u" 2>/dev/null || true
-    simctl delete "$u"
-    echo "deleted $inst ($u)" >&2
-  done
-}
-
-cmd_clean() {
-  [ $# -eq 0 ] || { echo "usage: farm clean" >&2; exit 1; }
-  local count=0 name udid
-  while IFS=$'\t' read -r name udid; do
-    [ -n "$name" ] || continue
-    is_standing "$(instance_of "$name")" && continue
-    simctl shutdown "$udid" 2>/dev/null || true
-    simctl delete "$udid"
-    echo "cleaned $name ($udid)" >&2
-    count=$((count + 1))
-  done < <(all_devices_tsv)
-  echo "farm '$FARM': $count ephemeral device(s) removed" >&2
-}
-
-cmd_up() {
-  mkdir -p "$FARM_SET"
-  for role in "${STANDING[@]}"; do
-    local u; u=$(ensure_created "$role")
-    [ -n "$u" ] || { echo "farm: failed to create $role" >&2; exit 1; }
-    if [ "$(state_for "$role")" != "Booted" ]; then
-      echo "booting $role (headless)…" >&2
-      baguette boot --udid "$u" --device-set "$FARM_SET" >&2
-    fi
-  done
-  if baguette lifetime 2>/dev/null | grep -q "shuts the device down"; then
-    echo "note: Simulator.app lifetime would shut devices down on quit;" >&2
-    echo "      run 'baguette lifetime --detach' (machine-wide) to keep the farm up." >&2
-  fi
-  cmd_status
-}
-
-cmd_down() {
-  if [ $# -gt 0 ] && ! { [ $# -eq 1 ] && [ "$1" = "--clean" ]; }; then
-    echo "usage: farm down [--clean]" >&2; exit 1
-  fi
-  [ "${1:-}" = "--clean" ] && cmd_clean
-  simctl shutdown all
-  echo "farm '$FARM' shut down (standing devices kept)" >&2
-}
-
-cmd_reset() {
-  mkdir -p "$FARM_SET"
-  simctl shutdown all 2>/dev/null || true
-  simctl delete all
-  echo "farm set emptied" >&2
-  for role in "${STANDING[@]}"; do ensure_created "$role" >/dev/null; done
-  echo "matrix recreated (not booted — run 'farm up')" >&2
-}
-
-cmd_serve() {
-  local port="${FARM_PORT:-8421}" mode="fg" pidfile="$FARM_SET/.serve.pid"
-  case "${1:-}" in
-    --detach) mode="detach" ;;
-    --stop)   mode="stop" ;;
-    "")       ;;
-    *) echo "usage: farm serve [--detach|--stop]" >&2; exit 1 ;;
-  esac
-
-  if [ "$mode" = "stop" ]; then
-    if [ -f "$pidfile" ]; then
-      local pid; pid=$(cat "$pidfile")
-      if kill -0 "$pid" 2>/dev/null; then
-        kill "$pid" 2>/dev/null || true; rm -f "$pidfile"
-        echo "farm: serve (pid $pid) stopped" >&2; exit 0
-      fi
-      rm -f "$pidfile"
-      echo "farm: removed stale pidfile (pid $pid not running)" >&2; exit 0
-    fi
-    if lsof -ti ":${port}" >/dev/null 2>&1; then
-      echo "farm: no pidfile; port ${port} held by pid $(lsof -ti ":${port}" | head -1) (not started with --detach?)" >&2
-    else
-      echo "farm: no pidfile and port ${port} is free — nothing to stop" >&2
-    fi
-    exit 1
-  fi
-
-  # Pre-flight: device names collide across farms by design, so a healthy
-  # server on this port is NOT proof it serves THIS farm — only UDIDs are.
-  local server_json
-  if server_json=$(curl -sf --max-time 5 "http://localhost:${port}/simulators.json"); then
-    local ours=""
-    for role in "${STANDING[@]}"; do
-      local u; u=$(udid_for "$role"); [ -n "$u" ] && ours="$ours $u"
-    done
-    local matched=0 total=0
-    for u in $ours; do
-      total=$((total + 1))
-      printf '%s' "$server_json" | jq -e --arg u "$u" \
-        '[.. | objects | select(.udid? == $u)] | length > 0' >/dev/null && matched=$((matched + 1))
-    done
-    if [ "$total" -gt 0 ] && [ "$matched" -eq "$total" ]; then
-      echo "farm: already serving farm '$FARM' — http://localhost:${port}/farm" >&2
-      exit 0
-    fi
-    echo "farm: port ${port} is serving a DIFFERENT device set — not farm '$FARM' (${matched}/${total} of its UDIDs found)." >&2
-    echo "      Retry with FARM_PORT=$((port + 1)) farm serve" >&2
-    exit 1
-  fi
-  if lsof -ti ":${port}" >/dev/null 2>&1; then
-    echo "farm: port ${port} is in use but didn't answer /simulators.json within 5s —" >&2
-    echo "      either a non-farm process or a saturated farm server. Check: lsof -nP -i :${port}" >&2
-    echo "      To serve this farm elsewhere: FARM_PORT=$((port + 1)) farm serve" >&2
-    exit 1
-  fi
-
-  if [ "$mode" = "detach" ]; then
-    nohup baguette serve --device-set "$FARM_SET" --port "$port" >/dev/null 2>&1 &
-    local pid=$!
-    disown
-    echo "$pid" > "$pidfile"
-    local i
-    for i in $(seq 1 20); do
-      if curl -sf --max-time 1 "http://localhost:${port}/simulators.json" >/dev/null; then
-        echo "farm '$FARM' view: http://localhost:${port}/farm (pid $pid, detached)" >&2
-        exit 0
-      fi
-      sleep 0.5
-    done
-    kill "$pid" 2>/dev/null || true; rm -f "$pidfile"
-    echo "farm: detached serve did not answer within 10s — killed" >&2
-    exit 1
-  fi
-
-  echo "farm '$FARM' view: http://localhost:${port}/farm" >&2
-  exec baguette serve --device-set "$FARM_SET" --port "$port"
-}
-
-targets_from_args() {   # echoes instances; no args = every device in the farm
-  if [ $# -eq 0 ]; then
-    local name udid
-    while IFS=$'\t' read -r name udid; do
-      if [ -n "$name" ]; then instance_of "$name"; fi
-    done < <(all_devices_tsv)
-  else
-    local t
-    for t in "$@"; do
-      local inst; inst=$(instance_of "$t")
-      require_instance "$inst"
-      echo "$inst"
-    done
-  fi
-}
-
-resolve_or_die() {   # $1 = instance
-  local u; u=$(udid_for "$1")
-  [ -n "$u" ] || { echo "farm: '$1' not created in farm '$FARM' — run 'farm up' (standing) or 'farm add <role>' (ephemeral)" >&2; exit 1; }
-  echo "$u"
-}
-
-cmd_install() {
-  [ $# -ge 1 ] || { echo "usage: farm install <path/to/.app> [role…]" >&2; exit 1; }
-  local app="$1"; shift
-  [ -d "$app" ] || { echo "farm: no .app bundle at '$app'" >&2; exit 1; }
-  local targets; targets=$(targets_from_args "$@")
-  [ -n "$targets" ] || { echo "farm: no devices in farm '$FARM' — run 'farm up'" >&2; exit 1; }
-  for role in $targets; do
-    local u; u=$(resolve_or_die "$role")
-    simctl install "$u" "$app"
-    echo "installed on $role" >&2
-  done
-}
-
-cmd_launch() {
-  [ $# -ge 1 ] || { echo "usage: farm launch <bundle-id> [role…]" >&2; exit 1; }
-  local bundle="$1"; shift
-  local targets; targets=$(targets_from_args "$@")
-  [ -n "$targets" ] || { echo "farm: no devices in farm '$FARM' — run 'farm up'" >&2; exit 1; }
-  for role in $targets; do
-    local u; u=$(resolve_or_die "$role")
-    simctl launch "$u" "$bundle" >&2
-    echo "launched on $role" >&2
-  done
-}
-
-cmd_terminate() {
-  [ $# -ge 1 ] || { echo "usage: farm terminate <bundle-id> [role…]" >&2; exit 1; }
-  local bundle="$1"; shift
-  local targets; targets=$(targets_from_args "$@")
-  [ -n "$targets" ] || { echo "farm: no devices in farm '$FARM' — run 'farm up'" >&2; exit 1; }
-  for role in $targets; do
-    local u; u=$(resolve_or_die "$role")
-    simctl terminate "$u" "$bundle" 2>/dev/null || true
-    echo "terminated on $role" >&2
-  done
-}
-
-cmd_udid() {
-  [ $# -eq 1 ] || { echo "usage: farm udid <role|instance|full-name>" >&2; exit 1; }
-  local inst; inst=$(instance_of "$1")
-  require_instance "$inst"
-  resolve_or_die "$inst"
-}
-
-cmd_tap() {
-  [ $# -ge 3 ] || { echo "usage: farm tap <role|instance|full-name|udid> <x> <y> [--retries N] [--duration s]" >&2; exit 1; }
-  local target="$1" x="$2" y="$3"; shift 3
-  local retries=2 duration=""
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --retries)  retries="$2"; shift 2 ;;
-      --duration) duration="$2"; shift 2 ;;
-      *) echo "farm: unknown tap option '$1'" >&2; exit 1 ;;
-    esac
-  done
-
-  local udid inst="" role="" ref=""
-  if [[ "$target" =~ ^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$ ]]; then
-    udid="$target"   # raw UDID: no geometry gate (role unknown)
-  else
-    inst=$(instance_of "$target")
-    require_instance "$inst"
-    role=$(role_of "$inst")
-    ref=$(reference_points_for "$role")
-    udid=$(resolve_or_die "$inst")
-  fi
-
-  local w; w=$(mktemp -d -t farmtap)
-  trap 'rm -rf "$w"' EXIT
-
-  snapshot() { baguette describe-ui --udid "$udid" --device-set "$FARM_SET" 2>/dev/null; }
-  # Status-bar clock labels tick once a minute and would register as a spurious
-  # a11y "change" (observed live); exclude clock-pattern labels from the diff.
-  project()  { jq -S '[.. | objects | select(has("role")) |
-                       select(((.label // "") | test("^[0-9]{1,2}:[0-9]{2}([\\s  ]?[AP]M)?$")) | not) |
-                       {role, label, value,
-                        frame: {x: (.frame.x|round), y: (.frame.y|round),
-                                w: (.frame.width|round), h: (.frame.height|round)}}]'; }
-  dims() { jq -r '"\(.frame.width|round)x\(.frame.height|round)"'; }
-
-  # Exit 3 = the tool itself failed (describe-ui / jq / baguette tap) — kept
-  # distinct so child exit codes can never masquerade as 0/1/2 verdicts.
-  local pre
-  pre=$(snapshot) || { echo "farm: describe-ui failed for ${inst:-$udid}" >&2; exit 3; }
-  [ -n "$pre" ] || { echo "farm: describe-ui returned nothing for $udid" >&2; exit 3; }
-  local predims
-  predims=$(printf '%s' "$pre" | dims) || { echo "farm: could not parse describe-ui root frame" >&2; exit 3; }
-  if [ -n "$ref" ] && [ "$predims" != "$ref" ]; then
-    echo "farm: geometry sanity FAILED for $role: root $predims, expected $ref — refusing to tap" >&2
-    exit 2
-  fi
-  local rootw="${predims%x*}" rooth="${predims#*x}"
-  printf '%s' "$pre" | project > "$w/pre.json"
-
-  local attempt=0 post postdims
-  while :; do
-    attempt=$((attempt + 1))
-    local tapargs=(--udid "$udid" --device-set "$FARM_SET" --x "$x" --y "$y" --width "$rootw" --height "$rooth")
-    [ -n "$duration" ] && tapargs+=(--duration "$duration")
-    baguette tap "${tapargs[@]}" >/dev/null 2>&1 \
-      || { echo "farm: baguette tap failed (attempt $attempt)" >&2; exit 3; }
-    sleep 0.4
-    post=$(snapshot) || { echo "farm: describe-ui failed post-tap" >&2; exit 3; }
-    [ -n "$post" ] || { echo "farm: describe-ui returned nothing post-tap" >&2; exit 3; }
-    postdims=$(printf '%s' "$post" | dims) || { echo "farm: could not parse post-tap root frame" >&2; exit 3; }
-    if [ "$postdims" != "$predims" ]; then
-      echo "farm: geometry changed mid-verify ($predims -> $postdims) — verification untrustworthy" >&2
-      exit 2
-    fi
-    printf '%s' "$post" | project > "$w/post.json"
-    if ! diff "$w/pre.json" "$w/post.json" > "$w/diff.txt"; then
-      grep -E '^[<>]' "$w/diff.txt" | head -60
-      exit 0
-    fi
-    [ "$attempt" -gt "$retries" ] && break
-  done
-  echo "farm: no observable a11y change after $attempt taps at ($x,$y) on ${inst:-$udid}" >&2
-  exit 1
-}
+for _m in common lifecycle app state ui capture tap; do
+  [ -f "$FARM_ROOT/lib/$_m.sh" ] && . "$FARM_ROOT/lib/$_m.sh"
+done
+unset _m
 
 usage() {
   cat >&2 <<'EOF'
@@ -495,14 +31,25 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
   farms                           list farms under ~/Library/Developer/Farms
   udid <target>                   print one UDID (target: role | instance | full name)
   add <role> [N] [--json]         create + boot N ephemeral devices (default 1); names get -2, -3, …
-  rm <instance…>                  shutdown + delete ephemerals (refuses standing devices)
+  rm <instance…>                  shutdown + delete ephemerals
+  rm --standing <instance>        destroy ONE standing device (orchestrator only)
+  tag <target> [k=v…] [--rm <k>]  read or set device tags (authed=…, dead=…, owner=…)
+  clone <src> [--as <inst>] [--to <farm>] [--no-boot]
+                                  copy a device (keychain included) to a new instance or farm
   clean                           delete ALL ephemerals in this farm
   install <path/to/.app> [tgt…]   install to every device in the farm, or named targets
-  launch <bundle-id> [tgt…]       launch app
+  launch [--fresh] <bundle-id> [tgt…]
+                                  launch app; --fresh terminates first (a plain
+                                  launch against a RUNNING app is a no-op)
   terminate <bundle-id> [tgt…]    terminate app
   tap <target> <x> <y> [--retries N] [--duration s]
                                   verified tap: a11y diff on stdout,
                                   exit 0=change 1=no-effect 2=geometry-refused 3=tool-failure
+  ui <target> [--appearance light|dark] [--content-size <s>]
+     [--reduce-motion on|off] [--increase-contrast on|off]
+                                  read (no flags) or set per-device UI settings
+  reset-ui <target> [--terminate <bundle-id>]
+                                  light / large / contrast off / motion on
   serve [--detach|--stop]         single-window live view; --detach survives the shell, --stop kills it
   down [--clean]                  shut down all devices; --clean deletes ephemerals first
   reset                           delete EVERYTHING in the set, recreate standing (not booted)
@@ -518,11 +65,15 @@ case "$cmd" in
   farms)     cmd_farms ;;
   add)       cmd_add "$@" ;;
   rm)        cmd_rm "$@" ;;
+  tag)       cmd_tag "$@" ;;
+  clone)     cmd_clone "$@" ;;
   clean)     cmd_clean ;;
   install)   cmd_install "$@" ;;
   launch)    cmd_launch "$@" ;;
   terminate) cmd_terminate "$@" ;;
   tap)       cmd_tap "$@" ;;
+  ui)        cmd_ui "$@" ;;
+  reset-ui)  cmd_reset_ui "$@" ;;
   serve)     cmd_serve "$@" ;;
   down)      cmd_down "$@" ;;
   reset)     cmd_reset ;;

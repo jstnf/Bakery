@@ -34,6 +34,16 @@ run env FARM='Bad_Name' "$FARM_BIN" status
 check_contains "invalid farm name refused" "invalid farm name"
 [ "$rc" -ne 0 ] || { echo "FAIL: invalid farm name accepted"; fails=$((fails + 1)); }
 
+# Pins the locale-collation bug: under a locale where bash's bracket-range
+# matching is case-insensitive (e.g. LANG=en_US.UTF-8), [a-z0-9-] alone also
+# matches uppercase, so an all-uppercase name with no OTHER invalid character
+# is the case that actually exercises the bug — Bad_Name above is rejected by
+# its underscore regardless of locale.
+run env FARM='BADNAME' "$FARM_BIN" status
+check_contains "all-uppercase farm name refused" "invalid farm name"
+[ "$rc" -ne 0 ] || { echo "FAIL: all-uppercase farm name accepted"; fails=$((fails + 1)); }
+rm -rf "$HOME/Library/Developer/Farms/BADNAME"
+
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" udid bogusrole
 check_contains "unknown role lists catalog" "catalog: iphone ipad small"
 
@@ -96,6 +106,87 @@ check_contains "tap unknown role refused" "catalog: iphone ipad small"
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" status --json
 check_rc "status --json exits 0" 0
 check_contains "status --json names the farm" "\"farm\":\"$SCRATCH_FARM\""
+
+# --- Task 2 checks: tag argument handling ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tag iphone-2
+check_contains "tag on missing device refused" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tag bogusrole authed=x
+check_contains "tag unknown role lists catalog" "catalog: iphone ipad small"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tag
+check_contains "tag with no target shows usage" "usage: farm tag"
+
+# --- Task 3 checks: clone argument handling ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" clone
+check_contains "clone with no source shows usage" "usage: farm clone"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" clone iphone
+check_contains "clone of a missing source refused" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" clone iphone --to 'Bad_Farm'
+check_contains "clone rejects an invalid destination farm" "invalid farm name"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" clone iphone --as
+check_contains "clone --as with no value refused" "needs an instance"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" clone iphone --bogus
+check_contains "clone rejects unknown options" "unknown clone option"
+
+# --- Task 4 checks: rm --standing guard rails ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" rm iphone
+check_contains "bare rm of a standing device still refuses" "refusing to rm standing"
+check_contains "refusal names the --standing escape hatch" "\-\-standing"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" rm --standing
+check_contains "--standing with no instance refused" "exactly one instance"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" rm --standing iphone ipad
+check_contains "--standing with two instances refused" "exactly one instance"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" rm --standing iphone-2
+check_contains "--standing on an ephemeral refused" "not a standing device"
+
+# --- Task 6 checks: launch determinism ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch --fresh com.example.x
+check_contains "launch --fresh parses and reaches target resolution" "no devices in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch --fresh
+check_contains "launch --fresh with no bundle shows usage" "usage: farm launch"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" install /nonexistent.app
+check_contains "install still validates the app path first" "no .app bundle"
+
+# --- Task 7 checks: ui argument handling ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui
+check_contains "ui with no target shows usage" "usage: farm ui"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone-2
+check_contains "ui on a missing device refused" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --appearance sideways
+check_contains "ui rejects a bad appearance" "appearance must be light or dark"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --reduce-motion maybe
+check_contains "ui rejects a bad reduce-motion value" "reduce-motion must be on or off"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --bogus
+check_contains "ui rejects unknown options" "unknown ui option"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --content-size enormous
+check_contains "ui rejects a bad content-size" "content-size must be increment, decrement, or one of"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" ui iphone --content-size increment
+check_contains "ui accepts content-size increment (validated, device resolution reached)" "not created in farm"
+[ "$rc" -ne 0 ] || { echo "FAIL: bad content-size accepted"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" reset-ui
+check_contains "reset-ui with no target shows usage" "usage: farm reset-ui"
 
 # cleanup: simctl list may have materialized an empty set dir for the scratch farm
 rm -rf "$HOME/Library/Developer/Farms/$SCRATCH_FARM"
