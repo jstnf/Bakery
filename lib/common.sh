@@ -68,59 +68,99 @@ reference_pixels_for() {
   esac
 }
 
-# Status-bar band height in POINTS (unit is in the name — see home_band_px_for
-# below, which is PIXELS; the two are numerically unrelated and must never be
-# compared or summed without converting one to the other's unit first), masked
-# out before comparing screenshots: the clock ticks once a minute and would
-# register as a spurious change. This is the pixel-mode equivalent of the
-# clock-label filter in the a11y diff. Measured as the clock label's bottom
-# edge (describe-ui), rounded up to the next multiple of 2:
-# iphone 43->44, ipad 25->26, small 35->36.
-status_band_pt_for() {
+# Top-chrome band height in POINTS, masked out before comparing screenshots.
+# Covers row 0 through the bottom of the navigation bar — folds what used to
+# be two separate masks (a status-bar-only band, and no nav-bar band at all)
+# into ONE region, because both live in the same non-content strip and both
+# were independently found to produce pixel-only noise unrelated to any real
+# tap effect:
+#   - the status bar's clock ticks once a minute (unrelated to any tap) and
+#     would register as a spurious change if left unmasked — the original
+#     reason this band existed at all;
+#   - the nav-bar TITLE was directly observed fading to fully transparent
+#     after an unrelated dead-space tap, well outside any gesture zone
+#     (2026-08-25 false-confirm diagnosis and out-of-zone-noise diagnosis,
+#     `small` role: rows 187-235 native px / pt 62-78, cols 436-733 native /
+#     pt 145-244, byte-identical from 0.3s through 2.0s post-tap — it does
+#     NOT decay, so the post-tap persistence gate in lib/tap.sh cannot catch
+#     it); a SEPARATE diagnosis session (persistence-gate-report.md) found a
+#     second, distinct pixel-only diff near the BACK BUTTON in the same bar
+#     (a ~32x40px highlight-edge change, native x=176-207 y=164-203) that a
+#     crop of only the observed title bbox would have missed entirely.
+# Two independent elements in the same bar both produced pixel-only noise
+# from the same underlying mechanism ("nav-bar chrome renders pixel-only
+# effects", of which the measured title bbox is one sampled instance) — so
+# this mask covers the WHOLE bar, not just the one measured bbox, to exclude
+# that class BY CONSTRUCTION rather than patch around a single sample.
+# Detection cost of doing this is near zero: no legitimate tap effect lives
+# SOLELY in system-chrome rows — a real navigation or state change always
+# repaints the content area below the nav bar too, so nothing this mode
+# exists to catch becomes invisible by widening the crop here.
+#
+# Measured PER ROLE — NOT derived from `small` by arithmetic; nav-bar
+# padding and back-button placement are not a fixed ratio of status-bar
+# height across these three device families. Measured 2026-08-30 on a
+# throwaway `chromeband` farm: booted each role, opened Settings >
+# Accessibility (the screen this project's own tests already navigate to —
+# a real nav-bar-with-title-and-back-button screen), and read the bottom
+# edge of the tallest chrome element in `describe-ui`'s output, rounded up
+# to the next multiple of 2 (same convention the old status-only band used):
+#   iphone: BackButton frame {y:62 height:44} -> bottom 106pt (already even)
+#   small:  BackButton frame {y:47 height:44} -> bottom 91pt  -> 92
+#   ipad:   this role's Settings app is a permanent sidebar (no push
+#           navigation stack for a top-level item like Accessibility), so
+#           there is no back button on this screen at all — the only chrome
+#           element describe-ui exposes is the title heading itself,
+#           {y:43.5 height:21} -> bottom 64.5pt -> 66
+# On iphone/small the back button (44pt tall) extends below the title text
+# and is what actually bounds the noise — this matches the persistence-gate
+# report's back-button-highlight finding, which sits inside 0-92 (small) but
+# outside the OLD title-bbox-only band. On ipad, no such second element
+# exists on this screen to widen against, so the measured band there is the
+# title bottom alone; a future investigator finding real ipad nav-bar noise
+# outside 0-66pt should re-measure on a screen where ipad DOES show a back
+# button (e.g. one level deeper) rather than assume this value transfers.
+top_chrome_band_pt_for() {
   case "$1" in
-    iphone) echo 44 ;;
-    ipad)   echo 26 ;;
-    small)  echo 36 ;;
+    iphone) echo 106 ;;
+    ipad)   echo 66 ;;
+    small)  echo 92 ;;
     *)      return 1 ;;
   esac
 }
 
-# Home-indicator band height in native PIXELS (unit is in the name — see
-# status_band_pt_for above, which is POINTS). Masked out along with the status
-# bar before comparing screenshots: the home indicator dims on idle and
-# brightens on touch, and farm tap's pre-tap capture (idle) vs 0.4s-post-tap
-# capture (just touched) straddles exactly that transition — a plain
-# byte-equality compare reads the brightness change as a false "something
-# moved" (screenshot mode is meant to report a NO-OP as exit 1; the direction
-# of this failure is a false exit 0, i.e. a false confirmation of an
-# ineffective tap, which is the one direction this primitive must never get
-# wrong).
+# REMOVED: a bottom home-indicator mask (44 native px on iphone/small, 30 on
+# ipad) used to live here as `home_band_px_for`, applied defensively on the
+# strength of a field report — from a different (ImageMagick-based) capture
+# pipeline on different hardware — that the home indicator brightens on
+# touch and would otherwise read as a false pixel change.
 #
-# iphone value is taken directly from a field report of screenshot-regression
-# tooling on the same device type (iPhone 17 Pro): 44 native px. small shares
-# iphone's device pixel ratio (3x — both 1170-2622-class native height at
-# 390/402pt width bases, see reference_pixels_for/reference_points_for), so
-# the same measurement is reused as-is rather than re-derived. ipad is 2x, so
-# the value is scaled down proportionally from the shared 3x measurement
-# (44px / 3 * 2 = 29.3, rounded up to the next even number): 30.
+# Null result, measured on this hardware/pipeline (iPhone 16e, 3x, native
+# 1170x2532): across 55 direct, uncropped pre/post capture pairs — including
+# the ~0.4s post-tap window where a touch-brighten would appear, if it exists
+# here — the bottom 44-60 native px were byte-identical in every single pair,
+# zero exceptions. The original 44px figure was never reproduced on this
+# hardware or pipeline; the mask was blinding the diff to 44px of real UI for
+# a phenomenon that did not occur once here.
 #
-# NOT independently confirmed per role by a local bottom-band screenshot diff:
-# repeated idle-then-tap screenshot pairs captured here via `baguette
-# screenshot` on booted iphone and small devices came back pixel-identical
-# (or differed only inside the already-masked status-bar band) — this harness
-# did not reproduce the artifact directly. The mask is applied defensively on
-# the strength of the field report, which used a different capture pipeline;
-# it costs nothing when the device doesn't exhibit the effect and prevents a
-# false exit 0 when it does. If a role's home-indicator noise is ever observed
-# directly in this harness, replace its estimate below with that measurement.
-home_band_px_for() {
-  case "$1" in
-    iphone) echo 44 ;;
-    ipad)   echo 30 ;;
-    small)  echo 44 ;;
-    *)      return 1 ;;
-  esac
-}
+# It is safe to have removed without reintroducing the false-exit-0 risk it
+# guarded against, because `cmd_tap`'s post-tap persistence gate (lib/tap.sh)
+# now requires any pixel diff outside the top-chrome band above to survive a
+# second capture ~300ms later, re-checked against the pre-tap baseline,
+# before producing exit 0. That covers a transient brighten anywhere on
+# screen generically — it no longer takes a geometric mask, specific to one
+# band, to catch it. (NOTE: the top-chrome-title-fade noise this project
+# later diagnosed does NOT decay — byte-identical from 0.3s to 2.0s — so the
+# persistence gate alone could not have caught THAT one; it needed the band
+# above widened instead. Both mitigations are independently necessary.)
+#
+# Before ever re-adding a bottom mask: reproduce a real, PERSISTENT (i.e. one
+# the gate above cannot absorb — such as an effect that keeps re-triggering
+# itself past the ~300ms recheck) bottom-band artifact directly on the
+# hardware/OS/capture pipeline in use, and measure its extent the same way
+# the top-chrome band above was measured (tallest chrome element's bottom
+# edge via describe-ui) rather than carrying a number forward from different
+# hardware.
 
 name_for() { echo "$FARM-$1"; }          # $1 = instance: "iphone" or "iphone-2"
 
@@ -230,6 +270,24 @@ resolve_or_die() {   # $1 = instance
   [ -n "$u" ] || { echo "farm: '$1' not created in farm '$FARM' — run 'farm up' (standing) or 'farm add <role>' (ephemeral)" >&2; exit 1; }
   echo "$u"
 }
+
+# --- describe-ui snapshot helpers: shared by `farm tap` (a11y-diff) and
+# `farm wait` (a11y-poll). Hoisted from cmd_tap's inline closures and
+# parameterized by udid rather than closing over it, so both commands share
+# one implementation instead of two drifting copies. -------------------------
+
+snapshot() {   # $1 = udid → sanitized describe-ui JSON on stdout (stderr
+               # dropped so baguette's own diagnostics never corrupt the JSON)
+  baguette describe-ui --udid "$1" --device-set "$FARM_SET" 2>/dev/null
+}
+# Status-bar clock labels tick once a minute and would register as a spurious
+# a11y "change" (observed live); exclude clock-pattern labels from the diff.
+project()  { jq -S '[.. | objects | select(has("role")) |
+                     select(((.label // "") | test("^[0-9]{1,2}:[0-9]{2}([\\s  ]?[AP]M)?$")) | not) |
+                     {role, label, value,
+                      frame: {x: (.frame.x|round), y: (.frame.y|round),
+                              w: (.frame.width|round), h: (.frame.height|round)}}]'; }
+dims() { jq -r '"\(.frame.width|round)x\(.frame.height|round)"'; }
 
 # --- tags: free-form per-device annotations, keyed by UDID -------------------
 # Keyed by UDID, not name, so a clone copies state explicitly (see farm clone)
