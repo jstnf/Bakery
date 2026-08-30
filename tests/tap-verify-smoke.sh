@@ -62,13 +62,15 @@ set -- $row; rx="$1"; ry="$2"
 "$FARM_BIN" tap small-2 "$rx" "$ry" --verify screenshot >/dev/null 2>&1
 check "screenshot mode reports a change on a real navigation (exit 0)" $?
 
-# 2. A tap into dead space changes nothing. Retries are what make this slow,
-#    so ask for none. Exit 1 is the expected verdict, not a failure. This is
-#    the ONLY check in this suite that can catch a false exit 0 from
-#    bottom-band (home-indicator) noise — a genuine change fails EVERY
-#    iteration, but an intermittent brightness/settle flip can pass a single
-#    run by luck while the defect still ships. Loop it 5x and require exit 1
-#    every time.
+# 2. A tap at x=5 sits inside iOS's leading-edge interactive-pop-gesture
+#    zone (x<=44pt — see lib/tap.sh) where a system recognizer animates
+#    nav-bar chrome for any touch, transient and with no measured upper
+#    bound. --verify screenshot now refuses to compare pixels there up
+#    front, exit 3, rather than risk reading that animation as a change (or,
+#    worse, having it settle back before the compare and read as no-effect
+#    by luck). This used to be this suite's dead-space no-op canary; it is
+#    now the canary for the refusal itself. Loop it 5x and require exit 3
+#    every time — the refusal must be unconditional, not a coin flip.
 #    Settle first: check 1's navigation push transition is still finishing
 #    its large-title/nav-bar layout a beat after the 0.4s farm-tap already
 #    waited (observed directly: capturing immediately here catches a few
@@ -76,19 +78,45 @@ check "screenshot mode reports a change on a real navigation (exit 0)" $?
 #    confirmed to vanish with a short wait) — without this, check 2 measures
 #    check 1's leftover animation, not its own tap. (farm tap's own
 #    quiescence gate now also guards against this in general use; the sleep
-#    here removes the confound so this canary isolates bottom-band noise
+#    here removes the confound so this canary isolates the refusal path
 #    specifically, rather than exercising the quiescence gate instead.)
 sleep 1.5
-noeffect_ok=0
+refusal_ok=0
 for i in 1 2 3 4 5; do
   "$FARM_BIN" tap small-2 5 400 --verify screenshot --retries 0 >/dev/null 2>&1
+  rc=$?
+  if [ "$rc" -ne 3 ]; then
+    echo "  (loop $i/5: exit $rc, expected 3)"
+    refusal_ok=1
+  fi
+done
+check "screenshot mode refuses the leading-edge gesture zone, 5/5 loops (exit 3)" "$refusal_ok"
+
+# 2b. A tap into genuine dead space OUTSIDE the gesture zone changes nothing.
+#     (200,340) sits on this same Accessibility screen, in the gap between
+#     the intro paragraph (ends y~=326) and the "Vision" section heading
+#     (starts y~=359), with x=200 clear of every element's horizontal span
+#     at that height — confirmed empty by walking the describe-ui tree for
+#     any frame overlapping the point (2026-08-30 check: only the whole-
+#     screen AXApplication/AXGroup containers matched). Retries are what
+#     make this slow, so ask for none. Exit 1 is the expected verdict, not a
+#     failure. This is now the ONLY check in this suite that can catch a
+#     false exit 0 from noise OUTSIDE the gesture zone — home-indicator
+#     band, brightness/settle flips, or anything else — since the (5,400)
+#     probe above no longer taps at all. A genuine change fails EVERY
+#     iteration, but an intermittent flip can pass a single run by luck
+#     while the defect still ships. Loop it 5x and require exit 1 every
+#     time.
+noeffect_ok=0
+for i in 1 2 3 4 5; do
+  "$FARM_BIN" tap small-2 200 340 --verify screenshot --retries 0 >/dev/null 2>&1
   rc=$?
   if [ "$rc" -ne 1 ]; then
     echo "  (loop $i/5: exit $rc, expected 1)"
     noeffect_ok=1
   fi
 done
-check "screenshot mode reports no-effect on dead space, 5/5 loops (exit 1)" "$noeffect_ok"
+check "screenshot mode reports no-effect on dead space outside the gesture zone, 5/5 loops (exit 1)" "$noeffect_ok"
 
 # 3. The mask must actually cover the clock, or a minute rollover reads as a
 #    change. Repeating the no-op proves nothing here — the clock only ticks

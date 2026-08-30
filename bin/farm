@@ -57,8 +57,14 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
                                   a durable on-screen effect, NOT proof the
                                   intended control fired; effects lasting
                                   under ~300ms, or confined to the status bar,
-                                  report as exit 1 (no-effect). none just
-                                  delivers, unverified.
+                                  report as exit 1 (no-effect). screenshot
+                                  REFUSES taps with x<=44pt outright, exit 3:
+                                  that leading-edge strip is iOS's screen-
+                                  edge gesture zone, where a system
+                                  recognizer animates nav-bar chrome on any
+                                  touch and the pixel diff can't be trusted;
+                                  use --verify a11y or --verify none there
+                                  instead. none just delivers, unverified.
                                   exit 0=change 1=no-effect 2=geometry-refused 3=tool-failure
   record <target> -o <dir> [--for <s>] [--tap <x,y>] [--frames <ms,…>]
                                   record the screen; --tap taps mid-recording and

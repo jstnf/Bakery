@@ -68,6 +68,33 @@ cmd_tap() {
 
   if [ "$verify" = "screenshot" ]; then
     [ -n "$role" ] || { echo "farm: --verify screenshot needs a role, not a raw UDID (no pixel reference)" >&2; exit 3; }
+
+    # Refuse the leading-edge gesture zone outright, before any capture.
+    # iOS's screen-edge interactive-pop gesture recognizer arms on ANY touch
+    # within its leading strip and transiently animates nav-bar chrome (the
+    # centre title fading, a ~32x40px back-button highlight) in response —
+    # with no completed gesture required and no measured upper bound on how
+    # long the transient lasts (one diagnosed case still differed from
+    # baseline at 1.3s after matching at 0.4s). No screenshot diff taken
+    # through that can be trusted, so this mode refuses rather than risk a
+    # false exit 0 — the persistence gate below cut this from ~4% to ~1-in-15
+    # but cannot eliminate it, and exit 0 unchecked is this tool's worst
+    # failure mode. 44 is UIKit's documented screen-edge-pan gesture width in
+    # POINTS (the tap coordinate space, not native pixels), corroborated by
+    # the observed trigger at x=5pt in the 2026-08-25 diagnosis. Widening or
+    # shrinking it requires reproducing first.
+    #
+    # $x must be validated as numeric before this comparison: arithmetic or
+    # `[ -le ]` on a non-numeric value is one of this project's eight shipped
+    # set -e/set -u/expansion bugs — `[ "$x" -le 44 ]` on a non-numeric $x
+    # prints a stderr error and evaluates FALSE (not a set -e abort), which
+    # would silently let a malformed x sail past this gate.
+    [[ "$x" =~ ^-?[0-9]+$ ]] || { echo "farm: tap x must be an integer, got '$x'" >&2; exit 3; }
+    if [ "$x" -le 44 ]; then
+      echo "farm: --verify screenshot cannot trust a pixel comparison within 44pt of the leading edge (x=$x) — a system edge-gesture recognizer animates nav-bar chrome in response to any touch there; use --verify a11y or --verify none instead" >&2
+      exit 3
+    fi
+
     local pxref status_band_pt
     pxref=$(reference_pixels_for "$role")
     status_band_pt=$(status_band_pt_for "$role")
@@ -147,7 +174,9 @@ cmd_tap() {
         # tap near a screen edge arming iOS's leading-edge interactive-pop-
         # gesture recognizer, transiently fading the nav-bar title, with no
         # completed gesture) from a genuine effect, and it holds without
-        # needing to know the transient's geometry in advance. Wait ~300ms,
+        # needing to know the transient's geometry in advance. Taps AT x<=44pt
+        # are refused outright above, before we ever get here — this gate is
+        # what's left standing behind everything beyond that strip. Wait ~300ms,
         # re-capture, and only confirm exit 0 if the new crop STILL differs
         # from the PRE-TAP BASELINE — deliberately not "identical to this
         # first post-image": a genuinely still-animating real change can
