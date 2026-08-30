@@ -46,6 +46,16 @@ row=$(baguette describe-ui --udid "$udid" --device-set "$SET" 2>/dev/null \
            | "\((.frame.x + .frame.width/2)|round) \((.frame.y + .frame.height/2)|round)"] | .[0] // ""')
 [ -n "$row" ]
 check "located the Accessibility row" $?
+if [ -z "$row" ]; then
+  # set -- $row on an empty $row leaves $1/$2 unset, and this script runs
+  # under set -u — referencing them would abort with "$1: unbound variable",
+  # masking the real failure (no Accessibility row found) behind a shell
+  # error instead of reporting it. Fail cleanly here instead.
+  echo "FAIL: no Accessibility row coordinates — cannot continue" >&2
+  echo
+  echo "tap-verify-smoke: $fails FAILURE(S)"
+  exit 1
+fi
 set -- $row; rx="$1"; ry="$2"
 
 # 1. screenshot mode sees a real navigation.

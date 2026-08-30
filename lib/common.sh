@@ -68,14 +68,16 @@ reference_pixels_for() {
   esac
 }
 
-# Status-bar band height in POINTS (unit is in the name — see home_band_px_for
-# below, which is PIXELS; the two are numerically unrelated and must never be
-# compared or summed without converting one to the other's unit first), masked
-# out before comparing screenshots: the clock ticks once a minute and would
-# register as a spurious change. This is the pixel-mode equivalent of the
-# clock-label filter in the a11y diff. Measured as the clock label's bottom
-# edge (describe-ui), rounded up to the next multiple of 2:
-# iphone 43->44, ipad 25->26, small 35->36.
+# Status-bar band height in POINTS, masked out before comparing screenshots:
+# the clock ticks once a minute and would register as a spurious change. This
+# is the pixel-mode equivalent of the clock-label filter in the a11y diff.
+# Measured as the clock label's bottom edge (describe-ui), rounded up to the
+# next multiple of 2: iphone 43->44, ipad 25->26, small 35->36.
+#
+# This is the only band masked in screenshot mode — kept because the clock
+# change is real, observed, and persistent (a persistence gate cannot filter
+# it out the way it filters transient chrome; see the removed home-indicator
+# mask below for why that one didn't need a geometric mask after all).
 status_band_pt_for() {
   case "$1" in
     iphone) echo 44 ;;
@@ -85,42 +87,34 @@ status_band_pt_for() {
   esac
 }
 
-# Home-indicator band height in native PIXELS (unit is in the name — see
-# status_band_pt_for above, which is POINTS). Masked out along with the status
-# bar before comparing screenshots: the home indicator dims on idle and
-# brightens on touch, and farm tap's pre-tap capture (idle) vs 0.4s-post-tap
-# capture (just touched) straddles exactly that transition — a plain
-# byte-equality compare reads the brightness change as a false "something
-# moved" (screenshot mode is meant to report a NO-OP as exit 1; the direction
-# of this failure is a false exit 0, i.e. a false confirmation of an
-# ineffective tap, which is the one direction this primitive must never get
-# wrong).
+# REMOVED: a bottom home-indicator mask (44 native px on iphone/small, 30 on
+# ipad) used to live here as `home_band_px_for`, applied defensively on the
+# strength of a field report — from a different (ImageMagick-based) capture
+# pipeline on different hardware — that the home indicator brightens on
+# touch and would otherwise read as a false pixel change.
 #
-# iphone value is taken directly from a field report of screenshot-regression
-# tooling on the same device type (iPhone 17 Pro): 44 native px. small shares
-# iphone's device pixel ratio (3x — both 1170-2622-class native height at
-# 390/402pt width bases, see reference_pixels_for/reference_points_for), so
-# the same measurement is reused as-is rather than re-derived. ipad is 2x, so
-# the value is scaled down proportionally from the shared 3x measurement
-# (44px / 3 * 2 = 29.3, rounded up to the next even number): 30.
+# Null result, measured on this hardware/pipeline (iPhone 16e, 3x, native
+# 1170x2532): across 55 direct, uncropped pre/post capture pairs — including
+# the ~0.4s post-tap window where a touch-brighten would appear, if it exists
+# here — the bottom 44-60 native px were byte-identical in every single pair,
+# zero exceptions. The original 44px figure was never reproduced on this
+# hardware or pipeline; the mask was blinding the diff to 44px of real UI for
+# a phenomenon that did not occur once here.
 #
-# NOT independently confirmed per role by a local bottom-band screenshot diff:
-# repeated idle-then-tap screenshot pairs captured here via `baguette
-# screenshot` on booted iphone and small devices came back pixel-identical
-# (or differed only inside the already-masked status-bar band) — this harness
-# did not reproduce the artifact directly. The mask is applied defensively on
-# the strength of the field report, which used a different capture pipeline;
-# it costs nothing when the device doesn't exhibit the effect and prevents a
-# false exit 0 when it does. If a role's home-indicator noise is ever observed
-# directly in this harness, replace its estimate below with that measurement.
-home_band_px_for() {
-  case "$1" in
-    iphone) echo 44 ;;
-    ipad)   echo 30 ;;
-    small)  echo 44 ;;
-    *)      return 1 ;;
-  esac
-}
+# It is safe to have removed without reintroducing the false-exit-0 risk it
+# guarded against, because `cmd_tap`'s post-tap persistence gate (lib/tap.sh)
+# now requires any pixel diff outside the status-bar band above to survive a
+# second capture ~300ms later, re-checked against the pre-tap baseline,
+# before producing exit 0. That covers a transient brighten anywhere on
+# screen generically — it no longer takes a geometric mask, specific to one
+# band, to catch it.
+#
+# Before ever re-adding a bottom mask: reproduce a real, PERSISTENT (i.e. one
+# the gate above cannot absorb — such as an effect that keeps re-triggering
+# itself past the ~300ms recheck) bottom-band artifact directly on the
+# hardware/OS/capture pipeline in use, and measure its extent the same way
+# the status-bar band above was measured (clock label's bottom edge via
+# describe-ui) rather than carrying a number forward from different hardware.
 
 name_for() { echo "$FARM-$1"; }          # $1 = instance: "iphone" or "iphone-2"
 

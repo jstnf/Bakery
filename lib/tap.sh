@@ -1,19 +1,22 @@
 # tap.sh — verified tap command (a11y-diff gated). Sourced by bin/farm.
 
-# Crops OUT both the status-bar band (top) and the home-indicator band
-# (bottom) before the md5 compare, so neither the clock tick nor the home
-# indicator's idle/touch brightness change reads as a false "pixels changed".
-crop_bands() {   # $1 = in.jpg, $2 = out.jpg, $3 = top band PIXELS, $4 = bottom band PIXELS
+# Crops OUT the status-bar band (top) before the md5 compare, so the clock
+# tick doesn't read as a false "pixels changed". (A bottom home-indicator
+# band used to be cropped here too — removed; see the null-result comment
+# above home_band_px_for's old spot in lib/common.sh. Any other transient
+# chrome, home indicator included, is now caught by cmd_tap's post-tap
+# persistence gate instead of a geometric mask.)
+crop_bands() {   # $1 = in.jpg, $2 = out.jpg, $3 = top band PIXELS
   local w h
   w=$(sips -g pixelWidth "$1" 2>/dev/null | awk '/pixelWidth:/{print $2}')
   h=$(sips -g pixelHeight "$1" 2>/dev/null | awk '/pixelHeight:/{print $2}')
   # A truncated JPEG (e.g. a watchdog kill mid-capture) makes sips print
   # "<nil>" and still exit 0 — a bare -n check lets that through, and
-  # $((h - $3 - $4)) on a non-numeric h is an arithmetic-expansion error
-  # that discards this entire enclosing command under bash 3.2, silently
+  # $((h - $3)) on a non-numeric h is an arithmetic-expansion error that
+  # discards this entire enclosing command under bash 3.2, silently
   # abandoning the caller with no verdict printed. Require digits.
   [[ "$w" =~ ^[0-9]+$ ]] && [[ "$h" =~ ^[0-9]+$ ]] || return 1
-  sips -c $((h - $3 - $4)) "$w" --cropOffset "$3" 0 "$1" --out "$2" >/dev/null 2>&1
+  sips -c $((h - $3)) "$w" --cropOffset "$3" 0 "$1" --out "$2" >/dev/null 2>&1
 }
 
 cmd_tap() {
@@ -65,19 +68,16 @@ cmd_tap() {
 
   if [ "$verify" = "screenshot" ]; then
     [ -n "$role" ] || { echo "farm: --verify screenshot needs a role, not a raw UDID (no pixel reference)" >&2; exit 3; }
-    local pxref status_band_pt home_band_px
+    local pxref status_band_pt
     pxref=$(reference_pixels_for "$role")
     status_band_pt=$(status_band_pt_for "$role")
-    home_band_px=$(home_band_px_for "$role")
 
     local w; w=$(mktemp -d -t farmtapshot)
     trap 'rm -rf "$w"' EXIT
 
     # status_band_pt is in points; the screenshot is native pixels. Derive the
     # scale from the reference tables rather than hardcoding 2x/3x per role.
-    # home_band_px is ALREADY native pixels (see home_band_px_for) — it must
-    # NOT be multiplied by dev_scale. Computed before any capture: neither
-    # depends on one.
+    # Computed before any capture: doesn't depend on one.
     local ptref; ptref=$(reference_points_for "$role")
     local dev_scale=$(( ${pxref%x*} / ${ptref%x*} ))
     local status_band_px=$(( status_band_pt * dev_scale ))
@@ -104,7 +104,7 @@ cmd_tap() {
         echo "farm: geometry sanity FAILED for $role: screenshot $predims, expected $pxref — refusing to tap" >&2
         exit 2
       fi
-      crop_bands "$w/pre.jpg" "$w/pre-crop.jpg" "$status_band_px" "$home_band_px" \
+      crop_bands "$w/pre.jpg" "$w/pre-crop.jpg" "$status_band_px" \
         || { echo "farm: sips crop failed (quiescence attempt $quiesce_attempt)" >&2; exit 3; }
       local cur_crop_md5; cur_crop_md5=$(md5 -q "$w/pre-crop.jpg")
       if [ -n "$prev_crop_md5" ] && [ "$cur_crop_md5" = "$prev_crop_md5" ]; then
@@ -138,15 +138,47 @@ cmd_tap() {
         echo "farm: geometry changed mid-verify ($predims -> $postdims) — verification untrustworthy" >&2
         exit 2
       fi
-      crop_bands "$w/post.jpg" "$w/post-crop.jpg" "$status_band_px" "$home_band_px" \
+      crop_bands "$w/post.jpg" "$w/post-crop.jpg" "$status_band_px" \
         || { echo "farm: sips crop failed post-tap" >&2; exit 3; }
       if [ "$(md5 -q "$w/pre-crop.jpg")" != "$(md5 -q "$w/post-crop.jpg")" ]; then
-        echo "farm: pixels changed between the status bar and home indicator after $attempt tap(s) at ($x,$y) on $inst" >&2
-        exit 0
+        # Persistence gate — the post-tap mirror of the pre-tap quiescence
+        # gate above. Chrome transients revert; real changes persist. That is
+        # the one property separating this whole noise class (observed: a
+        # tap near a screen edge arming iOS's leading-edge interactive-pop-
+        # gesture recognizer, transiently fading the nav-bar title, with no
+        # completed gesture) from a genuine effect, and it holds without
+        # needing to know the transient's geometry in advance. Wait ~300ms,
+        # re-capture, and only confirm exit 0 if the new crop STILL differs
+        # from the PRE-TAP BASELINE — deliberately not "identical to this
+        # first post-image": a genuinely still-animating real change can
+        # legitimately produce two post-crops that differ from EACH OTHER
+        # while both differ from baseline, so comparing post-to-post would
+        # false-negative that case. If the crop has snapped back to the
+        # baseline, the diff was transient chrome, not a confirmed effect:
+        # fall through and let the existing retry loop keep going toward
+        # exit 1.
+        sleep 0.3
+        baguette screenshot --udid "$udid" --device-set "$FARM_SET" --scale 1 -o "$w/post2.jpg" 2>/dev/null \
+          || { echo "farm: screenshot failed post-tap persistence recheck" >&2; exit 3; }
+        local post2dims
+        post2dims=$(sips -g pixelWidth -g pixelHeight "$w/post2.jpg" 2>/dev/null \
+          | awk '/pixelWidth:/{ww=$2} /pixelHeight:/{hh=$2} END{print ww "x" hh}')
+        [[ "$post2dims" =~ ^[0-9]+x[0-9]+$ ]] \
+          || { echo "farm: could not read post-tap persistence recheck dimensions" >&2; exit 3; }
+        if [ "$post2dims" != "$predims" ]; then
+          echo "farm: geometry changed mid-verify ($predims -> $post2dims) — verification untrustworthy" >&2
+          exit 2
+        fi
+        crop_bands "$w/post2.jpg" "$w/post2-crop.jpg" "$status_band_px" \
+          || { echo "farm: sips crop failed post-tap persistence recheck" >&2; exit 3; }
+        if [ "$(md5 -q "$w/pre-crop.jpg")" != "$(md5 -q "$w/post2-crop.jpg")" ]; then
+          echo "farm: pixels changed outside the status bar after $attempt tap(s) at ($x,$y) on $inst and persisted across two captures ~300ms apart" >&2
+          exit 0
+        fi
       fi
       [ "$attempt" -gt "$retries" ] && break
     done
-    echo "farm: no pixel change after $attempt taps at ($x,$y) on $inst" >&2
+    echo "farm: no persistent pixel change after $attempt taps at ($x,$y) on $inst" >&2
     exit 1
   fi
 

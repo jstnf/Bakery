@@ -49,10 +49,16 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
   terminate <bundle-id> [tgt…]    terminate app
   tap <target> <x> <y> [--verify a11y|screenshot|none] [--retries N] [--duration s]
                                   verified tap; a11y (default) diffs the
-                                  accessibility tree, screenshot diffs pixels
-                                  between the status bar and home indicator
-                                  (~6x faster, and the only mode that sees
-                                  a11y-invisible controls), none just delivers.
+                                  accessibility tree. screenshot diffs pixels
+                                  outside the status bar (~6x faster, and the
+                                  only mode that sees a11y-invisible controls);
+                                  exit 0 means a change outside the status bar
+                                  persisted across two captures ~300ms apart —
+                                  a durable on-screen effect, NOT proof the
+                                  intended control fired; effects lasting
+                                  under ~300ms, or confined to the status bar,
+                                  report as exit 1 (no-effect). none just
+                                  delivers, unverified.
                                   exit 0=change 1=no-effect 2=geometry-refused 3=tool-failure
   record <target> -o <dir> [--for <s>] [--tap <x,y>] [--frames <ms,…>]
                                   record the screen; --tap taps mid-recording and
