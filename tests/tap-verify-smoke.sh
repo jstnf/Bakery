@@ -118,19 +118,27 @@ for i in 1 2 3 4 5; do
 done
 check "screenshot mode reports no-effect on dead space outside the gesture zone, 5/5 loops (exit 1)" "$noeffect_ok"
 
-# 3. The mask must actually cover the clock, or a minute rollover reads as a
-#    change. Repeating the no-op proves nothing here — the clock only ticks
-#    once a minute — so check the geometry directly: the clock's bottom edge in
-#    PIXELS must sit inside the masked band. band_pt comes from
-#    status_band_pt_for in lib/common.sh, not a hardcoded literal, so this test
-#    tracks whatever Step 1 actually measured.
+# 3. The merged top-chrome mask must actually cover the clock (or a minute
+#    rollover reads as a change) AND the nav bar's own chrome (back button +
+#    title — the nav-bar-title-fade noise class this mask exists to exclude
+#    by construction). Repeating the no-op proves nothing for the clock — it
+#    only ticks once a minute — so check the geometry directly: both the
+#    clock's bottom edge and the back button's bottom edge, in POINTS, must
+#    sit inside the masked band. band_pt comes from top_chrome_band_pt_for in
+#    lib/common.sh, not a hardcoded literal, so this test tracks whatever the
+#    top-chrome-mask measurement actually recorded.
 clock_pt=$(baguette describe-ui --udid "$udid" --device-set "$SET" 2>/dev/null \
   | jq -r '[.. | objects | select(has("role"))
             | select((.label // "") | test("^[0-9]{1,2}:[0-9]{2}([\\s  ]?[AP]M)?$"))
             | ((.frame.y + .frame.height) | ceil)] | max // 0')
-band_pt=$( . "$REPO/lib/common.sh" >/dev/null 2>&1; status_band_pt_for small )
+navbar_pt=$(baguette describe-ui --udid "$udid" --device-set "$SET" 2>/dev/null \
+  | jq -r '[.. | objects | select(.identifier? == "BackButton")
+            | ((.frame.y + .frame.height) | ceil)] | max // 0')
+band_pt=$( . "$REPO/lib/common.sh" >/dev/null 2>&1; top_chrome_band_pt_for small )
 [ "$clock_pt" -gt 0 ] && [ "$clock_pt" -le "$band_pt" ]
-check "status-bar clock sits inside the masked band ($clock_pt pt <= $band_pt pt)" $?
+check "status-bar clock sits inside the merged top-chrome band ($clock_pt pt <= $band_pt pt)" $?
+[ "$navbar_pt" -gt 0 ] && [ "$navbar_pt" -le "$band_pt" ]
+check "nav-bar back button sits inside the merged top-chrome band ($navbar_pt pt <= $band_pt pt)" $?
 
 # 4. none mode always exits 0 and says it did not verify.
 out=$("$FARM_BIN" tap small-2 5 400 --verify none 2>&1)

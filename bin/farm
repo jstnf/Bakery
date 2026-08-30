@@ -50,22 +50,31 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
   tap <target> <x> <y> [--verify a11y|screenshot|none] [--retries N] [--duration s]
                                   verified tap; a11y (default) diffs the
                                   accessibility tree. screenshot diffs pixels
-                                  outside the status bar (~6x faster, and the
-                                  only mode that sees a11y-invisible controls);
-                                  exit 0 means a change outside the status bar
-                                  persisted across two captures ~300ms apart —
-                                  a durable on-screen effect, NOT proof the
-                                  intended control fired; effects lasting
-                                  under ~300ms, or confined to the status bar,
-                                  report as exit 1 (no-effect). screenshot
-                                  REFUSES taps with x<=44pt outright, exit 3:
-                                  that leading-edge strip is iOS's screen-
-                                  edge gesture zone, where a system
-                                  recognizer animates nav-bar chrome on any
-                                  touch and the pixel diff can't be trusted;
-                                  use --verify a11y or --verify none there
-                                  instead. none just delivers, unverified.
-                                  exit 0=change 1=no-effect 2=geometry-refused 3=tool-failure
+                                  outside a masked top band (status bar +
+                                  navigation bar, 0-Npt, measured per role —
+                                  ~6x faster than a11y, and the only mode
+                                  that sees a11y-invisible controls). exit 0:
+                                  pixels outside that masked band differed
+                                  from the pre-tap baseline and STILL
+                                  differed on a recheck ~300ms later —
+                                  confirms SOME durable on-screen effect, NOT
+                                  that the intended control fired, and not a
+                                  change confined to the masked band. exit 1:
+                                  no unmasked durable difference — "not
+                                  confirmed", never "nothing happened".
+                                  screenshot REFUSES taps with x<=44pt
+                                  outright, exit 3: a touch that close to the
+                                  leading edge can be claimed by the system
+                                  back-swipe gesture recognizer, so a durable
+                                  change afterward may be the SYSTEM's own
+                                  navigation, not the caller's control — a
+                                  delivery ambiguity pixel comparison can't
+                                  resolve; use --verify a11y or --verify none
+                                  there instead. none just delivers,
+                                  unverified.
+                                  exit 0=change 1=no-effect 2=geometry-refused
+                                  3=cannot-verify (tool failure, no pixel
+                                  reference, or x<=44pt)
   record <target> -o <dir> [--for <s>] [--tap <x,y>] [--frames <ms,…>]
                                   record the screen; --tap taps mid-recording and
                                   --frames extracts JPEGs at offsets RELATIVE to
