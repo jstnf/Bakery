@@ -213,6 +213,18 @@ check_contains "record --tap needs x,y" "tap needs x,y"
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" record iphone -o /tmp/x --frames abc
 check_contains "record --frames rejects non-numeric offsets" "frames must be a comma-separated list"
 
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" record iphone -o /tmp/x --frames 0,007,50
+check_contains "record --frames rejects leading zeros" "must not have leading zeros"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" record iphone -o /tmp/x --for abc
+check_contains "record --for rejects non-numeric seconds" "must be a positive number of seconds"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" record iphone -o /tmp/x --for -1
+check_contains "record --for rejects a negative value" "must be a positive number of seconds"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" record iphone -o /tmp/x --for 1.5
+check_contains "record --for accepts a decimal (validated, device resolution reached)" "not created in farm"
+
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" record iphone -o /tmp/x
 check_contains "record on a missing device refused" "not created in farm"
 

@@ -6,6 +6,7 @@ set -uo pipefail
 FARM_BIN="$(cd "$(dirname "$0")/.." && pwd)/bin/farm"
 export FARM="recsmoke"
 SET="$HOME/Library/Developer/Farms/$FARM"
+BUNDLE="com.apple.Preferences"
 OUT=$(mktemp -d -t recsmoke)
 fails=0
 
@@ -35,12 +36,19 @@ for _ in $(seq 1 30); do
   sleep 3
 done
 
-# 1. A plain recording produces a real movie.
+# 1. A plain recording produces a real movie, with no --frames requested the
+#    JSON reports an empty array (not a bogus one-element ["[]"] — a real bug
+#    caught in review: the code used to seed the accumulator with the string
+#    "[]" instead of ""), and movie_duration_s comes back as a real number.
 res=$("$FARM_BIN" record small-2 -o "$OUT/plain" --for 2 2>/dev/null)
 printf '%s' "$res" | jq -e '.movie | endswith("out.mov")' >/dev/null
 check "record returns the movie path" $?
 [ -s "$OUT/plain/out.mov" ]
 check "movie is non-empty" $?
+printf '%s' "$res" | jq -e '.frames == []' >/dev/null
+check "frames is an empty array, not [\"[]\"], when --frames is omitted" $?
+printf '%s' "$res" | jq -e '.movie_duration_s | type == "number"' >/dev/null
+check "movie_duration_s reported as a number" $?
 
 # 2. The lock is released afterward, so a second recording works.
 [ ! -f "$SET/.record.$udid.pid" ]
@@ -63,45 +71,44 @@ check "a stale lock is reaped with a message" $?
 [ -s "$OUT/reaped/out.mov" ]
 check "recording proceeded after reaping the stale lock" $?
 
-# 5. --tap plus --frames extracts frames relative to the tap.
-#    simctl io recordVideo intermittently truncates a recording to a
-#    fraction of a second — observed directly in this harness, reproduced
-#    even with a raw xcrun/kill/wait snippet with no farm code involved, and
-#    NOT reliably avoided just by using a device that has never recorded
-#    before (see docs/upstream/08-recordvideo-second-recording-truncated.md).
-#    Retry on a fresh device each time, same philosophy as the no-effect
-#    canary loop in tap-verify-smoke.sh: bounded retries around a proven
-#    external flake, not a loosened assertion — every attempt runs the exact
-#    same check (tap_offset > 0, 3 frames, a real +150ms JPEG). Checks 1-4
-#    above only need a movie file to exist, so the truncation doesn't affect
-#    them and small-2 stays the right device there.
-tap_res="" tap_ok=1 tapdir=""
-for attempt in 1 2 3 4 5; do
-  inst="small-$((attempt + 2))"
-  "$FARM_BIN" add small --json >/dev/null 2>&1
-  udidN=$("$FARM_BIN" udid "$inst")
-  dN=""
-  for _ in $(seq 1 30); do
-    dN=$(baguette describe-ui --udid "$udidN" --device-set "$SET" 2>/dev/null \
-        | jq -r '"\(.frame.width|round)x\(.frame.height|round)"' 2>/dev/null)
-    [ "$dN" = "390x844" ] && break
-    sleep 3
-  done
-  tapdir="$OUT/tapped-$attempt"
-  tap_res=$("$FARM_BIN" record "$inst" -o "$tapdir" --tap 195,400 --for 2 --frames 0,150,400 2>/dev/null)
-  if printf '%s' "$tap_res" | jq -e '.frames | length == 3' >/dev/null 2>&1 \
-     && [ -s "$tapdir/f150.jpg" ]; then
-    tap_ok=0
-    break
-  fi
-  echo "  (attempt $attempt/5: recording truncated by the upstream simctl quirk, retrying on a fresh device)"
-done
+# 5. A bogus --for leaks nothing: it's rejected before any recorder starts or
+#    lock is taken (the C2 fix — --for used to reach `sleep "$secs"`
+#    unvalidated, and set -e aborting there left the pidfile behind naming a
+#    still-live recorder, bricking every later recording of this device).
+"$FARM_BIN" record small-2 -o "$OUT/badfor" --for banana >/dev/null 2>&1
+[ $? -ne 0 ]
+check "a non-numeric --for is refused" $?
+[ ! -f "$SET/.record.$udid.pid" ]
+check "a rejected --for leaves no lock behind" $?
+"$FARM_BIN" record small-2 -o "$OUT/afterbadfor" --for 2 >/dev/null 2>&1
+check "recording still works after a rejected --for" $?
 
-printf '%s' "$tap_res" | jq -e '.tap_offset_s > 0' >/dev/null
+# 6. --tap plus --frames extracts frames relative to the tap.
+#    simctl io recordVideo's video timeline is damage-driven: it only
+#    advances while the screen visibly changes, first recording or fifth
+#    (see docs/upstream/08-recordvideo-damage-driven-timeline.md — an
+#    earlier version of this test worked around a WRONG theory here by
+#    retrying on fresh devices, which happened to raise the odds of landing
+#    on live post-boot settle activity without fixing the actual cause).
+#    The actual fix: tap a real UI element that navigates, same pattern
+#    tap-verify-smoke.sh uses, so there is guaranteed on-screen motion
+#    across the tap regardless of which device or how many prior recordings
+#    it's had. small-2 already has 4 recordings behind it by this point —
+#    deliberately, to prove the fix holds on a reused device, not a fresh one.
+"$FARM_BIN" launch --fresh "$BUNDLE" small-2 >/dev/null 2>&1
+sleep 3
+row=$(baguette describe-ui --udid "$udid" --device-set "$SET" 2>/dev/null \
+  | jq -r '[.. | objects | select((.label // "") == "Accessibility")
+           | "\((.frame.x + .frame.width/2)|round),\((.frame.y + .frame.height/2)|round)"] | .[0] // ""')
+[ -n "$row" ]
+check "located the Accessibility row to tap" $?
+
+res=$("$FARM_BIN" record small-2 -o "$OUT/tapped" --tap "$row" --for 2 --frames 0,150,400 2>/dev/null)
+printf '%s' "$res" | jq -e '.tap_offset_s > 0' >/dev/null
 check "tap offset recorded and non-zero" $?
-[ "$tap_ok" -eq 0 ]
-check "three frames extracted (within 5 attempts on fresh devices)" $?
-[ -s "$tapdir/f150.jpg" ]
+printf '%s' "$res" | jq -e '.frames | length == 3' >/dev/null
+check "three frames extracted" $?
+[ -s "$OUT/tapped/f150.jpg" ]
 check "the +150ms frame is a real JPEG" $?
 
 echo
