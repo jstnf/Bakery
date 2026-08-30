@@ -228,6 +228,38 @@ check_contains "record --for accepts a decimal (validated, device resolution rea
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" record iphone -o /tmp/x
 check_contains "record on a missing device refused" "not created in farm"
 
+# --- launch-argv checks: -- passthrough, --console, flag composition ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch com.example.x -- --snapshot 5
+check_contains "launch -- argv on empty farm still reaches target resolution" "no devices in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch com.example.x iphone -- --snapshot 5
+check_contains "launch -- argv does not swallow a target listed before it" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch com.example.x iphone --
+check_contains "launch accepts a trailing -- with no argv after it" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch --console com.example.x iphone ipad
+check_contains "launch --console refuses more than one resolved target" "requires exactly one target device"
+check_contains "launch --console refusal names the resolved count" "resolved 2"
+[ "$rc" -ne 0 ] || { echo "FAIL: --console with two targets exited 0"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch --console com.example.x iphone
+check_contains "launch --console with exactly one target reaches device resolution" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch --fresh --console com.example.x iphone
+check_contains "launch --fresh --console composes (fresh then console)" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch --console --fresh com.example.x iphone
+check_contains "launch --console --fresh composes in reverse order" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch --console
+check_contains "launch --console with no bundle id shows usage" "usage: farm launch"
+[ "$rc" -ne 0 ] || { echo "FAIL: launch --console with no bundle id exited 0"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch --fresh --console
+check_contains "launch --fresh --console with no bundle id shows usage" "usage: farm launch"
+
 # cleanup: simctl list may have materialized an empty set dir for the scratch farm
 rm -rf "$HOME/Library/Developer/Farms/$SCRATCH_FARM"
 

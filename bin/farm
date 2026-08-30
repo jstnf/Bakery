@@ -38,9 +38,14 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
                                   copy a device (keychain included) to a new instance or farm
   clean                           delete ALL ephemerals in this farm
   install <path/to/.app> [tgt…]   install to every device in the farm, or named targets
-  launch [--fresh] <bundle-id> [tgt…]
+  launch [--fresh] [--console] <bundle-id> [tgt…] [-- <argv…>]
                                   launch app; --fresh terminates first (a plain
-                                  launch against a RUNNING app is a no-op)
+                                  launch against a RUNNING app is a no-op);
+                                  -- <argv…> forwards launch arguments to the
+                                  app; --console streams app stdout (CRLF and
+                                  simctl's own confirmation line scrubbed) to
+                                  farm's stdout — diagnostics stay on stderr —
+                                  and requires exactly one target device
   terminate <bundle-id> [tgt…]    terminate app
   tap <target> <x> <y> [--verify a11y|screenshot|none] [--retries N] [--duration s]
                                   verified tap; a11y (default) diffs the
