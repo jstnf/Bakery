@@ -11,3 +11,12 @@ behalf.
 
 07 (`07-stream-emits-no-frames.md`) was added 2026-08-24: `baguette stream`
 emits its multipart header and then zero frames at 0.1.85.
+
+08 (`08-recordvideo-damage-driven-timeline.md`) was added 2026-08-27, and
+revised 2026-08-29 after a code review's requested control experiment
+disproved its first conclusion — it documents an Apple `simctl`/
+CoreSimulator quirk found while implementing `farm record` (Task 9):
+`recordVideo`'s reported duration reflects only the span of actual on-screen
+change, not wall-clock recording time, on both a device's first and later
+recordings. Kept here for the same reason as 07 (it directly shaped this
+repo's code), not because there's anywhere to file it.

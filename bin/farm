@@ -49,6 +49,10 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
                                   (~6x faster, and the only mode that sees
                                   a11y-invisible controls), none just delivers.
                                   exit 0=change 1=no-effect 2=geometry-refused 3=tool-failure
+  record <target> -o <dir> [--for <s>] [--tap <x,y>] [--frames <ms,…>]
+                                  record the screen; --tap taps mid-recording and
+                                  --frames extracts JPEGs at offsets RELATIVE to
+                                  that tap (the only way to see a <600ms transition)
   ui <target> [--appearance light|dark] [--content-size <s>]
      [--reduce-motion on|off] [--increase-contrast on|off]
                                   read (no flags) or set per-device UI settings
@@ -76,6 +80,7 @@ case "$cmd" in
   launch)    cmd_launch "$@" ;;
   terminate) cmd_terminate "$@" ;;
   tap)       cmd_tap "$@" ;;
+  record)    cmd_record "$@" ;;
   ui)        cmd_ui "$@" ;;
   reset-ui)  cmd_reset_ui "$@" ;;
   serve)     cmd_serve "$@" ;;
