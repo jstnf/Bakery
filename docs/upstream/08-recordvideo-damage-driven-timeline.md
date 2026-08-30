@@ -1,4 +1,4 @@
-# `simctl io recordVideo`'s video timeline is damage-driven, not wall-clock
+# `simctl io recordVideo`'s video timeline ends at the last on-screen change, not when the recorder stops
 
 **Status:** reproduced 2026-08-29, iOS 26.5 runtime, Xcode 26.5,
 CoreSimulator-1051.54. This is Apple's `simctl`/CoreSimulator, not baguette —
@@ -16,15 +16,19 @@ was.
 
 ## The real mechanism
 
-A `recordVideo` `.mov`'s reported duration reflects only the **span of
-actual visual changes** captured, not the wall-clock time the recorder ran.
-On a screen with no on-screen motion, the frame timeline stops advancing
-shortly after the recorder's own spin-up settle — regardless of how much
-longer the process keeps running before being stopped. `record.log` reads
-identically either way (`Recording started` / `Recording completed.` /
-`Wrote video to: …`), and the recorder process itself stays alive and exits
-cleanly on `SIGINT` for the full requested duration in both cases. The frame
-timeline is what's short, not the recording.
+A `recordVideo` `.mov`'s timeline always **starts** at wall-clock recording
+start (`t=0`) — confirmed directly, see trial D below — but it **ends** at
+the last on-screen visual change, not at wall-clock stop time (confirmed by
+trial A: a fully idle recording held for a real 3 wall-clock seconds ended
+at 0.50s). Put together: **reported duration = recording start → last
+damage event.** A screen that never changes after spin-up settle ends
+almost immediately; any later motion — even after a long idle stretch —
+extends the timeline to cover everything from `t=0` through that motion,
+idle head included (trial D). `record.log` reads identically either way
+(`Recording started` / `Recording completed.` / `Wrote video to: …`), and
+the recorder process itself stays alive and exits cleanly on `SIGINT` for
+the full requested duration in both cases — only the frame timeline is
+short, not the recording.
 
 ## The discriminating experiment
 
