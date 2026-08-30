@@ -37,6 +37,7 @@ Four raw `xcrun`/`kill`/`wait` recordings, no farm code involved, `ffprobe
 | B1 | fresh, first-ever recording | continuous swipe motion throughout | ~8s | **7.99s** | 572 |
 | B2 | same device as B1, immediately again | continuous swipe motion throughout | ~8s | **7.53s** | 189 |
 | C | a device already recorded once (idle) | launch Settings, tap a real row (navigates) mid-recording | 3.3s | **3.33s** | 90 |
+| D | fresh device, idle 5s **then** 3s continuous motion | 5s idle, then motion | ~12.0s | **11.68s** | 540 |
 
 B1 vs. B2 is the control the earlier version of this file never ran: a
 *second* recording, immediately after a first, on the *same* device — with
@@ -55,14 +56,48 @@ mistaking small-sample variance in incidental post-boot settle activity
 (which can straddle the moment a tap happens to land) for a stable
 "recording index" effect.
 
-## What this means for `farm record`
+## The discriminating trial: does `t=0` mean recording start, or first damage?
 
-`t=0` in the movie **is** wall-clock recording start, not "first damage
-event" — confirmed by B1/B2/C all tracking the requested wall-clock window
-from the start once there's something to capture. `cmd_record`'s
-`--frames` arithmetic (offsets relative to `tap_offset`, itself measured
-wall-clock from recording start) is therefore sound as written; nothing
-about this finding requires changing it.
+B1/B2/C above don't actually settle this — motion begins at or near
+recording start in every one of them, so "duration ≈ wall-clock" is
+consistent with *either* hypothesis (recording-start origin, or
+first-damage origin with the clock simply starting a beat late). Trial D
+was built specifically to separate them: record a device idle for a known
+~5s, *then* produce 3s of continuous motion, then stop.
+
+- If `t=0` is recording start: reported duration ≈ idle + motion (~8s), and
+  the frame timeline should show a long *idle head* — a gap with no motion
+  content — before real frames resume around the 5s mark.
+- If `t=0` is first damage: reported duration ≈ motion alone (~3s), with no
+  idle head at all; the movie would effectively start when motion did.
+
+Measured: idle stretch 5.03s (wall-clock), motion stretch 6.88s (longer than
+the planned 3s — the swipe loop itself took longer to execute than
+estimated), total wall-clock 11.96s. **Reported movie duration: 11.68s** —
+matching the *full* wall-clock span, not just the motion portion. Reading
+`best_effort_timestamp_time` per frame directly confirms why: a single frame
+sits at `0.000000` (a startup/header frame), then there is a **real gap with
+zero frames from just after 0s until 5.081667s** — matching the measured
+5.03s idle stretch almost exactly — after which frames resume densely
+through 11.68s, tracking the motion.
+
+A second, independent check on the same file: `ffmpeg -ss` extractions at
+1.0s/3.0s/4.5s (all inside the idle gap) come back **byte-identical**
+(same md5, same file size) — there is only the one header frame to seek to
+anywhere in that window — while extractions at 6.0s/8.0s/10.0s (inside the
+motion window) are **all three different from each other and from the idle
+frame**, showing real, distinct visual content exactly where wall-clock says
+motion was happening.
+
+**This confirms `t=0` is wall-clock recording start**, not first damage:
+the idle head is present in the timeline as a real gap of the correct
+length, not absent. `cmd_record`'s `--frames` arithmetic (offsets relative
+to `tap_offset`, itself measured wall-clock from recording start) is
+therefore sound as written; nothing about this finding requires changing
+it. (The tautological "frames begin at pts=0" argument from an earlier
+version of this section is removed — every container's first frame is
+pts=0 by convention regardless of what real-world moment it represents, so
+it demonstrated nothing; trial D is what actually earns this conclusion.)
 
 What it does mean: a caller who taps dead space, or whose target screen is
 otherwise static for a stretch, will get a short timeline and a `frames`
