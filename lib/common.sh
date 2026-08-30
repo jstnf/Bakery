@@ -231,6 +231,24 @@ resolve_or_die() {   # $1 = instance
   echo "$u"
 }
 
+# --- describe-ui snapshot helpers: shared by `farm tap` (a11y-diff) and
+# `farm wait` (a11y-poll). Hoisted from cmd_tap's inline closures and
+# parameterized by udid rather than closing over it, so both commands share
+# one implementation instead of two drifting copies. -------------------------
+
+snapshot() {   # $1 = udid → sanitized describe-ui JSON on stdout (stderr
+               # dropped so baguette's own diagnostics never corrupt the JSON)
+  baguette describe-ui --udid "$1" --device-set "$FARM_SET" 2>/dev/null
+}
+# Status-bar clock labels tick once a minute and would register as a spurious
+# a11y "change" (observed live); exclude clock-pattern labels from the diff.
+project()  { jq -S '[.. | objects | select(has("role")) |
+                     select(((.label // "") | test("^[0-9]{1,2}:[0-9]{2}([\\s  ]?[AP]M)?$")) | not) |
+                     {role, label, value,
+                      frame: {x: (.frame.x|round), y: (.frame.y|round),
+                              w: (.frame.width|round), h: (.frame.height|round)}}]'; }
+dims() { jq -r '"\(.frame.width|round)x\(.frame.height|round)"'; }
+
 # --- tags: free-form per-device annotations, keyed by UDID -------------------
 # Keyed by UDID, not name, so a clone copies state explicitly (see farm clone)
 # rather than inheriting whatever a reused name used to mean.

@@ -153,20 +153,12 @@ cmd_tap() {
   local w; w=$(mktemp -d -t farmtap)
   trap 'rm -rf "$w"' EXIT
 
-  snapshot() { baguette describe-ui --udid "$udid" --device-set "$FARM_SET" 2>/dev/null; }
-  # Status-bar clock labels tick once a minute and would register as a spurious
-  # a11y "change" (observed live); exclude clock-pattern labels from the diff.
-  project()  { jq -S '[.. | objects | select(has("role")) |
-                       select(((.label // "") | test("^[0-9]{1,2}:[0-9]{2}([\\s  ]?[AP]M)?$")) | not) |
-                       {role, label, value,
-                        frame: {x: (.frame.x|round), y: (.frame.y|round),
-                                w: (.frame.width|round), h: (.frame.height|round)}}]'; }
-  dims() { jq -r '"\(.frame.width|round)x\(.frame.height|round)"'; }
-
+  # snapshot/project/dims are module-scope (lib/common.sh), shared with
+  # `farm wait` — see the comment there.
   # Exit 3 = the tool itself failed (describe-ui / jq / baguette tap) — kept
   # distinct so child exit codes can never masquerade as 0/1/2 verdicts.
   local pre
-  pre=$(snapshot) || { echo "farm: describe-ui failed for ${inst:-$udid}" >&2; exit 3; }
+  pre=$(snapshot "$udid") || { echo "farm: describe-ui failed for ${inst:-$udid}" >&2; exit 3; }
   [ -n "$pre" ] || { echo "farm: describe-ui returned nothing for $udid" >&2; exit 3; }
   local predims
   predims=$(printf '%s' "$pre" | dims) || { echo "farm: could not parse describe-ui root frame" >&2; exit 3; }
@@ -185,7 +177,7 @@ cmd_tap() {
     baguette tap "${tapargs[@]}" >/dev/null 2>&1 \
       || { echo "farm: baguette tap failed (attempt $attempt)" >&2; exit 3; }
     sleep 0.4
-    post=$(snapshot) || { echo "farm: describe-ui failed post-tap" >&2; exit 3; }
+    post=$(snapshot "$udid") || { echo "farm: describe-ui failed post-tap" >&2; exit 3; }
     [ -n "$post" ] || { echo "farm: describe-ui returned nothing post-tap" >&2; exit 3; }
     postdims=$(printf '%s' "$post" | dims) || { echo "farm: could not parse post-tap root frame" >&2; exit 3; }
     if [ "$postdims" != "$predims" ]; then
