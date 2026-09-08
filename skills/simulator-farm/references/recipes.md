@@ -51,10 +51,26 @@ during the trigger, then extract frames with
 the event. Live tap-then-screenshot round trips lose races against windows
 under ~2s; several direct attempts at a ~1s toast landed before or after it.
 
+**Content in a SEPARATE UIWindow (NotiWindow toasts, custom overlays) is
+INVISIBLE to `baguette screenshot`.** The pill is on screen and fully live in
+the a11y tree, but `baguette screenshot` composites only the main window —
+the frame comes back toast-less and a visual check false-FAILs. Raw
+`xcrun simctl --set "$SET" io $U screenshot out.png` composites every window
+and captures it correctly; `simctl io recordVideo` likewise. `describe-ui`
+DOES see the extra window, so state assertions are unaffected — this trap is
+screenshot-only.
+
 **Tapping INSIDE a timing window (e.g. a toast's Undo, 4s):** pre-compute the
 button's frame from a previous occurrence's `describe-ui`, then trigger +
 tap as one `baguette input` newline-JSON stream (single process, no CLI
-startup jitter between events).
+startup jitter between events). For windows ≥4s a plain sequential recipe is
+verified to fit without `input` streams: trigger tap → sleep 1.5 → fresh
+`describe-ui` (~1.8s, finds the live button frame) → tap its center — lands
+around t+3.5s with the mutation confirmed. Run that whole sequence as ONE
+uninterrupted bash call: any inter-tool-call pause (inspecting a screenshot
+mid-sequence) reliably outraces the toast, and a tap landing after dismissal
+falls through to the content underneath — on wide layouts that's an
+unintended navigation, not a no-op.
 
 **Typing into a system `.searchable` bar:** tap the collapsed search field,
 wait ~1s for the keyboard, then `baguette type --udid $U --device-set … --text
@@ -98,6 +114,24 @@ xcrun simctl --set "$SET" spawn $U notifyutil -p com.apple.Accessibility.ReduceM
 Static screenshots under-prove motion claims regardless — "no spring overshoot"
 is not visible in a still. Use the inspecting-ios-simulator-animations skill for
 motion assertions, and report a screenshot-only motion check as qualitative.
+
+**Synthetic swipes carry NO velocity signal.** SwiftUI's
+`ScrollPhaseChangeContext.velocity` reads ~0.0–0.3 for baguette swipes at ANY
+speed — a 0.2s flick and a 1.5s drag are indistinguishable at the
+interacting→decelerating transition. Velocity-gated app behavior can neither
+be exercised nor validated through the harness; design checks (and spikes)
+around it, and report such checks COULD-NOT-TEST rather than passing them on
+a gate that never fired.
+
+**Session-scratchpad evidence dies in ~3 days** (macOS /tmp cleanup). Pre-fix
+baselines, spike reference diffs, and measurement scripts have all been lost
+to it. Anything feeding later work — a queued fix's evidence, a baseline a
+regression check will need, a reusable script — gets copied to a durable home
+(repo docs, the skill, the user's vault) the same session it is produced.
+Corollary for regression checks: internal consistency (idle == post-change)
+is not correctness; every layout/geometry fix names an anchor OUTSIDE the
+change (a pre-fix capture, or a broken-build measurement on the same device)
+— one regression shipped past a consistency-only verification.
 
 ## Evidence economics (measured)
 
