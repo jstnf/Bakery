@@ -46,7 +46,7 @@ worse — a separate `screenshot` process costs ~300 ms to attach, so a tap and 
 screenshot cannot bracket a 300 ms animation, and `simctl io recordVideo` takes
 a host-wide lock that is not farm-scoped.
 
-Until this is fixed, the farm's recording wrapper has to drive `simctl io
-recordVideo` instead, and carry its own pidfile discipline to make that
-host-wide lock safe to share. If `stream` starts producing frames, that wrapper
-can switch backends behind an unchanged interface.
+Until this is fixed, `farm record` drives `simctl io recordVideo` instead, and
+carries its own pidfile discipline to make that host-wide lock safe to share.
+If `stream` starts producing frames, that wrapper can switch backends behind
+an unchanged interface.

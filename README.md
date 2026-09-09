@@ -11,7 +11,11 @@ Simulator-farm tooling for agent-driven iOS/iPadOS validation.
    `bin/farm status --json` for UDIDs.
 2. Build once for the simulator, then `bin/farm install <path/to/.app>` and
    `bin/farm launch <bundle-id>` (all roles, or name roles to narrow).
-3. Dispatch one agent per device, building each prompt from
+3. Authenticated state is copied, never re-created: `bin/farm clone <role>`
+   duplicates a device with its keychain (`--to <farm>` crosses farms), and
+   `bin/farm tag <target> authed=<service>` records what it holds so agents
+   can read it out of `bin/farm status --json`.
+4. Dispatch one agent per device, building each prompt from
    `skills/simulator-farm/references/agent-contract.md` — fill every
    placeholder, trim nothing.
 
@@ -21,6 +25,8 @@ The skill is globally invocable via `~/.claude/skills/simulator-farm`
 (symlink to `skills/simulator-farm/`).
 
 Findings that govern the skill's claims (rotation, recording, parallel drive):
-`docs/findings/2026-08-02-headless-smoke.md`.
+`docs/findings/2026-08-02-headless-smoke.md`. Measured latency, `simctl
+clone` behavior, and two corrections to earlier field reports:
+`docs/findings/2026-08-24-farm-latency-and-clone.md`.
 
 Design: `docs/superpowers/specs/2026-08-02-simulator-farm-design.md`.
