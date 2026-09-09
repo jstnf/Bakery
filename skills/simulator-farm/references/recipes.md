@@ -65,8 +65,12 @@ button's frame from a previous occurrence's `describe-ui`, then trigger +
 tap as one `baguette input` newline-JSON stream (single process, no CLI
 startup jitter between events). For windows ≥4s a plain sequential recipe is
 verified to fit without `input` streams: trigger tap → sleep 1.5 → fresh
-`describe-ui` (~1.8s, finds the live button frame) → tap its center — lands
-around t+3.5s with the mutation confirmed. Run that whole sequence as ONE
+`describe-ui` (finds the live button frame; on this screen's tree that call
+cost ~1.8s — describe-ui's cost is tree-size dependent, not a fixed
+constant, see SKILL.md's latency bullet) → tap its center — lands around
+t+3.5s with the mutation confirmed on that tree size; budget the actual cost
+on yours if the screen is much bigger or smaller. Run that whole sequence as
+ONE
 uninterrupted bash call: any inter-tool-call pause (inspecting a screenshot
 mid-sequence) reliably outraces the toast, and a tap landing after dismissal
 falls through to the content underneath — on wide layouts that's an
@@ -103,17 +107,16 @@ FARM=bakery farm clone iphone --as iphone --to glass
 Orchestrator-only. `farm clone` never deletes anything, so freeing the slot is
 a deliberate separate act.
 
-**Toggling Reduce Motion.** `simctl ui` has no Reduce Motion option; this pair
-does the job and propagates live to a running app:
-
-```
-xcrun simctl --set "$SET" spawn $U defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
-xcrun simctl --set "$SET" spawn $U notifyutil -p com.apple.Accessibility.ReduceMotionEnabledChanged
-```
+**Toggling Reduce Motion.** `simctl ui` itself has no Reduce Motion option, so
+`farm ui <target> --reduce-motion on|off` wraps the `defaults write` +
+`notifyutil` pair needed underneath — use the farm command, not the raw pair;
+it propagates live to a running app with no relaunch. `farm ui <target>` with
+no flags reads current appearance/content-size/contrast/Reduce-Motion back.
 
 Static screenshots under-prove motion claims regardless — "no spring overshoot"
-is not visible in a still. Use the inspecting-ios-simulator-animations skill for
-motion assertions, and report a screenshot-only motion check as qualitative.
+is not visible in a still. Pair it with `farm record --tap <x,y> --frames
+<ms,…>` or the inspecting-ios-simulator-animations skill for motion
+assertions, and report a screenshot-only motion check as qualitative.
 
 **Synthetic swipes carry NO velocity signal.** SwiftUI's
 `ScrollPhaseChangeContext.velocity` reads ~0.0–0.3 for baguette swipes at ANY
@@ -153,6 +156,16 @@ handful of closing screenshots, not screenshot-per-step.
   verified safe (see SKILL.md's parallel-safety section) — split INDEPENDENT
   scenario groups across devices when a matrix has 3+ of them, but keep
   stateful/sequential flows (mutate → observe → undo) on one device.
+
+**A multi-device parallel matrix is a recipe, not a separate feature.**
+Standing trio not enough rows? `farm add <role> N --json` (e.g. `farm add
+iphone 3` for `iphone-2..4`) boots the extra ephemerals; dispatch one agent
+per device (standing + ephemeral together) with independent scenario groups.
+Whoever ran `add` owns the matching `farm rm` at pass end — see the cleanup
+contract in SKILL.md's Session flow. If some rows need an authed device and
+none of the burst devices have one, `farm clone` an authed standing role
+into the burst instead of running those rows unauthenticated (see `## State
+traps` above and SKILL.md's `## Device state` section).
 
 **AX/HID fatigue on long driving sessions.** After ~20 minutes of continuous
 driving on one device, synthetic gestures can stop registering and

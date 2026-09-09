@@ -33,8 +33,11 @@ reading screens, not on device management.
   `shutdown`. Installing and launching apps through `farm` is the intended path.
 - **A plain `farm launch` against a running app does not restart it.** It is a
   no-op that leaves the previous screen up, so a setting you just changed can
-  look like it never applied. `farm terminate <bundle-id>` first when you need
-  a clean process.
+  look like it never applied. Use `farm launch --fresh <bundle-id>` when you
+  need a clean process — it terminates first, then launches. (`farm install`
+  already terminates the app after installing, so an install-then-launch pair
+  is deterministic without `--fresh`; `--fresh` is for relaunching without a
+  fresh install.)
 
 ## Session flow
 
@@ -57,6 +60,50 @@ reading screens, not on device management.
 6. Review evidence (below), then optionally `farm down`. The human can watch
    everything live: `farm serve` → http://localhost:8421/farm.
 
+## Device state: clones, tags, and what agents may destroy
+
+A farm boots pristine: no session, no onboarding completed. Some apps gate
+sign-in behind a Cloudflare-checked, human-only web form — no agent can
+complete it. Two sessions paid for this the hard way: one sign-out
+regression test destroyed the standing `glass-iphone`'s login for the rest
+of that session (re-auth was never regained), and a fresh `media` farm
+shipped ten of thirty final-matrix rows as PENDING-SIGNIN because nothing on
+it was ever signed in. Treat authenticated state as scarce, not
+reproducible:
+
+- **Provision it once, then copy it, never re-create it.** `farm clone
+  <role> [--as <instance>] [--to <farm>] [--no-boot]` duplicates a device —
+  keychain, containers, and preferences included — in ~3 s (APFS
+  copy-on-write; see `docs/findings/2026-08-24-farm-latency-and-clone.md`).
+  It works across farms (`--to <farm>`), which is how one farm's authed
+  template seeds another's. The source must be Shutdown to clone (the
+  command shuts it down for you and reboots it after — expect a brief blip
+  if a human is watching that device in `farm serve`). `farm clone` never
+  deletes anything; a destination instance that already exists is a hard
+  error naming the `farm rm` (or `farm rm --standing`) to free it first. A
+  cloned device is an ephemeral by default (unless `--as` names a standing
+  role) and carries the same `farm rm` cleanup contract as `farm add`.
+- **Record what a device holds, so agents can read it instead of
+  discovering it.** `farm tag <target> authed=anilist` (or `owner=`, `dead=`,
+  any `k=v`) shows up in `farm status --json` → `.devices[].tags` and in
+  `farm status`'s TAGS column. An agent then learns its device is signed in
+  without launching the app and navigating to a profile screen — the exact
+  round trip that cost the `media` session a full app-drive per check just
+  to answer "are we blocked?". `farm tag <target>` with no `k=v` reads the
+  current tags; `--rm <key>` clears one. Tags are keyed by UDID, so a clone
+  does not inherit a reused name's old meaning — copy them forward
+  explicitly (`farm clone` already does this for you when the source has
+  tags).
+- **Destructive checks — sign-out, reset, reinstall — run on a clone or an
+  ephemeral, never on a standing role.** The mechanism already exists
+  (`farm add` for a pristine device, `farm clone` for an authed one); the
+  discipline is choosing it before the check, not after.
+- **Restoring an auth-dead standing device is a deliberate orchestrator
+  two-step**, never a dispatched agent's job: `farm rm --standing <inst>`
+  then `farm clone <src> --as <inst> [--to <farm>]`. `farm rm --standing`
+  only ever takes exactly one instance — it destroys a standing device, so
+  there is no batch form to reach for by accident.
+
 ## Driving rules (hard-won; do not relearn these on the farm's time)
 
 - **FIRST, before planning any check: do NOT rotate.** Post-rotation
@@ -76,24 +123,62 @@ reading screens, not on device management.
   `simctl bootstatus` returns "already booted" and does NOT catch this.
 - Launch the app, sleep 2, THEN `baguette describe-ui --udid $U --device-set … 2>/dev/null`
   — it dumps the FRONTMOST app, and stderr merged into stdout corrupts the JSON.
+  Where you know the identifier of the element you're waiting for (a UIKit
+  `accessibilityIdentifier`, not the human-facing `.label`), `farm wait
+  <role> --a11y-id <id> [--timeout s] [--interval s]` replaces the fixed
+  sleep-and-hope with polling the real signal: exit 0 = found before the
+  timeout, exit 1 = a valid negative (describe-ui worked the whole time, the
+  element just never appeared — not a tool failure), exit 3 = describe-ui
+  never once returned a usable tree. `--timeout` (default 10) is always
+  wall-clock seconds, never attempts × interval.
 - The root node's frame is the gesture coordinate space, in points. Read it
   fresh; do not reuse cached sizes or bezel/chrome numbers.
 - Verify EVERY tap: a correct coordinate transform does not guarantee a
   correct landing, and `{"ok":true}` proves delivery, not effect. `farm tap`
   (next bullet) does that verification for you; where it cannot see the change,
   fall back to screenshot → Read → confirm before the next step.
-- Default tap procedure: `farm tap <role> <x> <y>` — it snapshots the a11y
-  tree, taps, re-snapshots, prints the changed nodes, and retries silent drops
-  (exit 0 change / 1 no-effect / 2 geometry-refused / 3 tool-failure —
-  describe-ui or the tap itself failed: retry once, then COULD-NOT-TEST).
-  Manual screenshot
-  verification remains for visual-only changes the a11y tree cannot see.
-  Exit 1 means "no further a11y change", NOT "dropped tap": idempotent
-  controls settle into exit 1 after their first success, so interpret it
-  against the screen state you expect rather than auto-classifying it as a
-  drop. (Pass the ROLE, not a raw UDID, whenever you can — the pre-tap
-  geometry gate that produces exit 2 only fires when `farm tap` knows which
-  device reference to check against.)
+- Default tap procedure: `farm tap <role> <x> <y>` (`--verify a11y` is the
+  default) — it snapshots the a11y tree, taps, re-snapshots, prints the
+  changed nodes, and retries silent drops (exit 0 change / 1 no-effect / 2
+  geometry-refused / 3 tool-failure — describe-ui or the tap itself failed:
+  retry once, then COULD-NOT-TEST). `a11y` is the default for good reason:
+  it has none of the exposure below, because comparing tree nodes rather
+  than pixels naturally ignores chrome-only rendering noise and never has to
+  refuse a coordinate. Exit 1 means "no further a11y change", NOT "dropped
+  tap": idempotent controls settle into exit 1 after their first success, so
+  interpret it against the screen state you expect rather than
+  auto-classifying it as a drop. (Pass the ROLE, not a raw UDID, whenever
+  you can — the pre-tap geometry gate that produces exit 2 only fires when
+  `farm tap` knows which device reference to check against.)
+- For a control the a11y tree cannot see at all (a floating action button, a
+  decorative overlay, SwiftUI content drawn by a modifier — `farm tap` will
+  report exit 1 there even when the tap landed), use `farm tap <role> <x>
+  <y> --verify screenshot`. Its contract is narrow — read it exactly, it is
+  not "screenshot mode = visual confirmation":
+  - It masks the entire top-chrome band (status bar + nav bar, height
+    measured per role) before comparing pixels, because nav-bar chrome
+    (title fade, back-button highlight) renders pixel-only effects no
+    accessibility diff would ever see, and would otherwise read as a false
+    change on every tap.
+  - Exit 0 means pixels OUTSIDE that masked band differed from the pre-tap
+    baseline and STILL differed on a recheck ~300 ms later. That confirms
+    SOME durable on-screen effect — it does NOT mean the intended control
+    fired, and it is not a change confined to the masked band.
+  - Exit 1 means no unmasked durable difference — "not confirmed", never
+    "nothing happened".
+  - Exit 3 for any x ≤ 44pt: it refuses the tap outright, before capturing
+    anything. A touch that close to the leading edge can be claimed by
+    iOS's screen-edge back-swipe gesture recognizer — a SYSTEM recognizer,
+    not the app's — so a durable change afterward may be the system's own
+    navigation, not the caller's control. Pixel comparison cannot resolve
+    that ambiguity, so this mode declines to guess; use `--verify a11y` or
+    `--verify none` there instead.
+  - It pays two screenshots (~300 ms each) rather than two `describe-ui`
+    calls, so wherever the a11y tree can't answer the question, it is also
+    the cheaper of the two verified modes — see the latency bullet below.
+  Manual screenshot → Read → confirm remains the fallback for anything even
+  `--verify screenshot` can't settle (e.g. a claim about color or
+  composition, not presence of change).
 - `{"ok":true}` means DELIVERED, not effected: a tap at a verified-correct
   coordinate on a plain `List` button was observed producing no effect at all
   with a success ack, then succeeding on retry in the same session (seen
@@ -147,13 +232,25 @@ reading screens, not on device management.
   600 seconds of silence followed by a watchdog kill.
 - **A "Busy / failed preflight checks" launch failure gets one plain retry**
   before you diagnose anything. Seen once, cleared on retry.
-- **Reading state is not free.** Measured per-call: `baguette screenshot`
-  ~300 ms, `tap` ~340 ms, `describe-ui` ~1.8 s. A verified `farm tap` spends
-  ~3.6 s in describe-ui alone, before any retry.
+- **Reading state is not free, and `describe-ui`'s cost is NOT a flat
+  constant — it scales with the size of the tree it dumps.** Measured
+  per-call: `baguette screenshot` ~300 ms, `tap` ~340 ms (both roughly
+  tree-size-independent — see `docs/findings/2026-08-24-farm-latency-and-clone.md`).
+  `describe-ui` measured 1737–1989 ms with a large app tree frontmost, and
+  separately ~0.4–0.5 s against the Settings screen's much smaller tree — a
+  4x spread on the same machine. Budget for the size of what you're
+  dumping, not a single number. The consequence that holds regardless: a
+  verified `farm tap` (default `--verify a11y`) pays two `describe-ui` calls
+  (pre- and post-tap), so its cost roughly doubles whatever describe-ui
+  costs against your current screen — before any retry. `farm tap --verify
+  screenshot` pays two screenshots instead (~300 ms each) for controls the
+  a11y tree cannot see, which is why it reads as markedly cheaper whenever
+  the tree being compared is on the expensive end of that range.
 - **A tap followed by a screenshot cannot sample a transition under ~600 ms.**
   Two processes, ~300 ms of connect latency each; a 300 ms morph is over before
-  the second one attaches. Mid-transition evidence needs a recording and frame
-  extraction — never a hopefully-timed screenshot.
+  the second one attaches. Use `farm record <role> -o <dir> --tap <x,y>
+  --frames <ms,…>` for mid-transition evidence, never a hopefully-timed
+  screenshot — see `## Animation checks` below.
 
 ## Parallel safety — what is actually verified
 
@@ -230,15 +327,35 @@ only state the farm can be reliably observed in.
 
 ## Animation checks
 
-Record with `xcrun simctl --set "$HOME/Library/Developer/Farms/<farm>" io $U
-recordVideo --force --codec h264 out.mov`, finalize with `kill -INT`, sleep
-past the whole animation first. Headless recording is verified to produce a
-valid, non-trivial `.mov` whose frames genuinely reflect on-device state
-changes in the correct temporal order.
+`farm record <role> -o <dir> [--for <s>] [--tap <x,y>] [--frames <ms,…>]` is
+the interface: it wraps `simctl io recordVideo` (`baguette stream` looks like
+the right tool for this and is NOT — at 0.1.85 it emits its multipart header
+and then zero frames, see `docs/upstream/07-stream-emits-no-frames.md`),
+holds a per-farm pidfile lock so a stale lock from a crashed call is reaped
+instead of wedging every later recording, and cleans up the recorder on any
+exit path including a mid-recording failure. `--tap` taps mid-recording;
+`--frames` extracts JPEGs at millisecond offsets **relative to that tap** —
+for a single mid-transition frame this is one call, not a separate
+record-then-`ffmpeg` pipeline you assemble yourself. It reports
+`movie_duration_s` (via `ffprobe`) and `tap_offset_s` in its JSON result, and
+`frames` lists only the offsets that actually produced a frame.
+
+**The recorded timeline runs from wall-clock recording start to the LAST
+on-screen change — not to when the recorder stops.** A screen that goes
+static after some point gets a short movie regardless of how long `--for`
+requested; a recording of a genuinely static screen can legitimately come
+back near-zero-length. This is Apple's `simctl`/CoreSimulator, not a `farm
+record` bug — full reproduction in
+`docs/upstream/08-recordvideo-damage-driven-timeline.md`. `farm record`
+warns to stderr when `movie_duration_s` comes back under half of the
+requested `--for`, but a `--frames` offset that falls past the real timeline
+still just produces no frame for that offset, not an error — read the
+warning, and if you asked for a moment after the screen stopped changing,
+expect it to be missing.
 
 Operational note: recording captures whatever is already on screen during its
 ~1s spin-up, so **start recording before your clean-state reset**
-(`terminate` then `launch`) and expect those pre-reset lead-in frames at the
+(`farm launch --fresh`) and expect those pre-reset lead-in frames at the
 head of the file — they are the previous session, not a capture bug.
 
 For frame extraction and animated-vs-snapped reading, use the
@@ -246,10 +363,6 @@ inspecting-ios-simulator-animations skill — coarse strips cannot distinguish
 a snap from a smooth move; sample finer.
 For timed gesture sequences use `baguette input` (newline-delimited JSON) —
 separate CLI invocations add startup jitter that smears timing.
-
-Note: `baguette stream` looks like the right tool for single-frame capture and
-is NOT — at 0.1.85 it emits its multipart header and then zero frames. See
-`docs/upstream/07-stream-emits-no-frames.md`.
 
 ## Machine-wide state (the set boundary does NOT cover these)
 
@@ -261,12 +374,17 @@ is NOT — at 0.1.85 it emits its multipart header and then zero frames. See
   across farms are gone; `farm serve`'s pre-flight still compares UDIDs as
   defense in depth — don't hand-roll port checks.
 - Accessibility UI settings are per-device, NOT machine-wide: appearance,
-  content size, increase contrast, and Reduce Motion affect only the device you
-  set them on, and all four propagate to a RUNNING app with no relaunch
+  content size, increase contrast, and Reduce Motion all go through `farm ui
+  <target> [--appearance light|dark] [--content-size <s>] [--reduce-motion
+  on|off] [--increase-contrast on|off]` and affect only the device you set
+  them on, and all four propagate to a RUNNING app with no relaunch
   (verified: a Settings row went 28pt → 96pt on a content-size change, and the
-  Reduce Motion toggle flipped live in the foregrounded app). If a setting
-  appears not to have applied, suspect a stale screen from a no-op `launch`
-  before suspecting preference caching.
+  Reduce Motion toggle flipped live in the foregrounded app). `farm ui
+  <target>` with no flags reads the current values (JSON). `farm reset-ui
+  <target> [--terminate <bundle-id>]` restores light / large / contrast off /
+  Reduce Motion off in one call — run it before handing a device back or
+  reporting. If a setting appears not to have applied, suspect a stale screen
+  from a no-op `launch` before suspecting preference caching.
 
 ## Reviewing agent reports
 
@@ -280,12 +398,31 @@ is NOT — at 0.1.85 it emits its multipart header and then zero frames. See
 
 ## Admin reference
 
-`FARM=<name>` env selects the farm (default `bakery`).
-`up | status [--json] | farms | udid <target> | add <role> [N] [--json] |
-rm <instance…> | clean | install <.app> [tgt…] | launch <bundle-id> [tgt…] |
+`FARM=<name>` env selects the farm (default `bakery`); there is no config
+file — set it per invocation or export it for the session.
+
+```
+up | status [--json] | farms | udid <target> |
+add <role> [N] [--json] | rm <instance…> | rm --standing <instance> |
+tag <target> [k=v…] [--rm <key>] |
+clone <src> [--as <inst>] [--to <farm>] [--no-boot] |
+clean | install <.app> [tgt…] |
+launch [--fresh] [--console] <bundle-id> [tgt…] [-- <argv…>] |
 terminate <bundle-id> [tgt…] |
-tap <target> <x> <y> [--retries N] [--duration s] |
-serve [--detach|--stop] | down [--clean] | reset`
-— targets are role (`iphone`), instance (`iphone-2`), or full name (`tap`
-also accepts a raw UDID, without the geometry gate); see
-`/Users/justin/dev/ios/Bakery/bin/farm`.
+tap <target> <x> <y> [--verify a11y|screenshot|none] [--retries N] [--duration s] |
+wait <target> --a11y-id <id> [--timeout s] [--interval s] |
+record <target> -o <dir> [--for s] [--tap x,y] [--frames ms,…] |
+ui <target> [--appearance light|dark] [--content-size s] [--reduce-motion on|off] [--increase-contrast on|off] |
+reset-ui <target> [--terminate <bundle-id>] |
+serve [--detach|--stop] | down [--clean] | reset
+```
+
+Targets are role (`iphone`), instance (`iphone-2`), or full name; `tap`
+also accepts a raw UDID (no geometry gate; `--verify screenshot` refuses a
+raw UDID outright since it has no pixel reference to gate on). `rm
+--standing` takes exactly one instance and is orchestrator-only — see
+`## Device state` above and `references/agent-contract.md`.
+
+Full flag semantics live in `/Users/justin/dev/ios/Bakery/bin/farm`'s own
+usage text (run it with no arguments) and the `lib/*.sh` sources; that is
+the source of truth if anything here ever drifts from it.

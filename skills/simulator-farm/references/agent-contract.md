@@ -11,6 +11,11 @@ You are validating {WHAT} on one simulator.
   the default 'bakery' farm.
 - Device set (required on every baguette call): {DEVICE_SET}
 - App: {BUNDLE_ID} (already installed)
+- Tags on your device (from `farm status --json` → `.devices[].tags`): {TAGS}.
+  `authed=<service>` means a live signed-in session is already present on
+  this device — do NOT sign out or otherwise destroy it. Absent or `{}`
+  means assume signed out; do not attempt to sign in yourself unless your
+  instructions say this device is expected to already be authed.
 
 **Hard constraints:**
 - Only ever target UDID {UDID} — or the role name `{ROLE}` in `farm` commands,
@@ -22,6 +27,19 @@ You are validating {WHAT} on one simulator.
 - If you created burst devices with `farm add`, you MUST `farm rm` exactly
   those instances before reporting — success or failure. Never run
   `farm clean` (another agent may be bursting in the same farm).
+- `farm rm --standing` and `farm clone` are ORCHESTRATOR-ONLY. Do not run
+  either. `farm rm --standing` destroys a standing device outright, and
+  `farm clone` shuts its source down for ~3s — either can hit a device
+  another agent is mid-check on. If your device lacks a session you need
+  (see the Tags line above), report that; do not try to fix it yourself.
+- Any check that destroys app auth or state (sign-out, reset, reinstall)
+  runs ONLY on a device your instructions explicitly named as disposable for
+  that purpose (an ephemeral, or a clone). If your instructions ask you to
+  destroy state on your device and its tags (or your prompt) mark it as a
+  standing role, STOP and report that instead of running the check.
+- A plain `farm launch` against a RUNNING app is a no-op — it does not
+  restart it and you will be reading a stale screen. Use `farm launch
+  --fresh {BUNDLE_ID} {ROLE}` when you need a guaranteed-clean process.
 - Do not change `baguette lifetime` or any machine-wide setting.
 - Do not run or probe `farm serve` / port 8421 — the web view is human-facing,
   and a responding server may belong to a different farm (the pre-flight UDID
@@ -39,7 +57,9 @@ You are validating {WHAT} on one simulator.
   report it COULD-NOT-TEST and say it needs human review in the farm view.
 
 **Procedure:**
-1. Launch: `xcrun simctl --set "{DEVICE_SET}" launch {UDID} {BUNDLE_ID}`; sleep 2.
+1. Launch: `farm launch --fresh {BUNDLE_ID} {ROLE}` (guarantees a clean
+   process even if the app was already running — a plain `farm launch`
+   against a running app is a no-op); sleep 2.
 2. Read the UI: `baguette describe-ui --udid {UDID} --device-set "{DEVICE_SET}" 2>/dev/null`
    (2>/dev/null is mandatory — stderr corrupts the JSON).
 3. Your coordinate space is the ROOT NODE's frame, in points. Confirm it
@@ -63,12 +83,30 @@ You are validating {WHAT} on one simulator.
    or the tap) — retry once, then report COULD-NOT-TEST for that check.
    All other gestures still go through raw baguette against your UDID:
    `baguette swipe|press|… --udid {UDID} --device-set … --x … --y … --width <rootW> --height <rootH>`.
-5. VERIFY EVERY TAP: for anything `farm tap` cannot see (visual-only change,
-   or exit 1 you need to explain), screenshot (`baguette screenshot --udid
-   {UDID} --device-set … --scale 2 -o f.jpg`), Read it, confirm the expected
-   state change BEFORE continuing. `{"ok":true}` proves delivery, not effect.
+   If a control is INVISIBLE to the accessibility tree (a floating action
+   button, a decorative overlay, SwiftUI content drawn by a modifier), the
+   a11y form above will report exit 1 even when the tap landed. Use `farm
+   tap {ROLE} <x> <y> --verify screenshot` instead — it diffs pixels below a
+   masked top-chrome band (status bar + nav bar) rather than a11y nodes, and
+   is faster (two screenshots, not two describe-ui reads). Its contract is
+   narrow: exit 0 confirms SOME durable on-screen effect outside the masked
+   band, still present ~300ms later — NOT that your specific control fired;
+   exit 1 is "not confirmed", never "nothing happened"; exit 3 for any
+   x ≤ 44pt — it refuses outright, because a touch that close to the leading
+   edge can be claimed by the system back-swipe recognizer instead of your
+   app, so use `--verify a11y` or `--verify none` there. Reach for `--verify
+   none` only when you will verify the effect yourself right after.
+5. VERIFY EVERY TAP: for anything neither verify mode above confirmed
+   (visual-only change `--verify screenshot` still can't settle, or an exit 1
+   you need to explain), screenshot (`baguette screenshot --udid {UDID}
+   --device-set … --scale 2 -o f.jpg`), Read it, confirm the expected state
+   change BEFORE continuing. `{"ok":true}` proves delivery, not effect.
    If a tap lands wrong: re-run describe-ui (the view may have scrolled) and
    recalibrate on a target with an unmistakable visual result.
+6. Leave the device clean: `farm reset-ui {ROLE}` restores light appearance,
+   large content size, contrast off, and Reduce Motion off in one call. If
+   you changed any of those for a check, run this before you report — and
+   say in your report that you did.
 
 **Checks to perform:**
 {CHECKS — for each: the action, and the exact observable state change that counts as PASS}
@@ -81,3 +119,11 @@ You are validating {WHAT} on one simulator.
   observations are inconsistent (screenshot vs describe-ui disagree, dims that
   don't match any orientation), say so and stop that check.
 - Report facts you observed, not inferences about app design intent.
+- For a motion or transition claim, static screenshots are not evidence. Use
+  `farm record {ROLE} -o <dir> --tap <x,y> --frames <ms,…>` and name the
+  frames you read in your report. A tap-then-screenshot round trip cannot
+  sample anything under ~600ms, so "the screenshot looks right" for a 300ms
+  animation is a guess, not evidence.
+- Say in your report whether you ran `farm reset-ui {ROLE}` at the end (step
+  6) and, if you didn't need to, why not (e.g. you never changed a UI
+  setting).

@@ -13,15 +13,26 @@ with SpringBoard idle:
 | `baguette --version` | ~45 ms | Process startup floor. |
 | `baguette screenshot --scale 2` | ~300 ms | 284–314 ms over 5 calls. |
 | `baguette tap` | ~340 ms | 331–361 ms over 3 calls. |
-| `baguette describe-ui` | ~1.8 s | 1737–1989 ms over 3 calls. |
+| `baguette describe-ui` | 1737–1989 ms | 3 calls, **large app tree frontmost**. NOT a flat constant — see below. |
+
+**`describe-ui`'s cost scales with the size of the tree it dumps, and this
+table's number is only the expensive end of that range.** A later,
+independent measurement on the Settings app's much smaller tree recorded
+~0.4–0.5 s per call on the same machine — a 4x spread depending entirely on
+what screen is frontmost, not on anything this table controls for. Treat
+1737–1989 ms as "a large, deeply-nested app tree", not as describe-ui's cost
+in general; budget for the size of the tree you're actually dumping.
 
 Consequences:
 
-- A verified `farm tap` (pre-snapshot + post-snapshot) spends **~3.6 s in
-  `describe-ui` alone**, before any retry. Two screenshots cost ~600 ms for the
-  same structural guarantee wherever pixels can answer the question — a 6x
-  saving, on top of being the only option for controls the a11y tree cannot
-  see.
+- A verified `farm tap` (default `--verify a11y`; pre-snapshot +
+  post-snapshot) spends **roughly two `describe-ui` calls' worth of time**,
+  before any retry — anywhere from under 1 s to well over 3.5 s depending on
+  the tree, per the range above. `farm tap --verify screenshot` pays two
+  screenshots instead (~600 ms total) for the same structural guarantee
+  wherever pixels can answer the question — a saving that is largest
+  whenever the tree being compared is on the expensive end of the range, on
+  top of being the only option for controls the a11y tree cannot see.
 - Startup is only ~45 ms of a screenshot's ~300 ms, so **pre-warming processes
   would not help**: the cost is attach-and-capture, not `exec`.
 - **A tap followed by a screenshot cannot sample a transition under ~600 ms.**
@@ -73,8 +84,10 @@ foregrounded took a row from **28 pt to 96 pt with no relaunch**.
 The reported symptom is better explained by `simctl launch` being a **no-op
 against an already-running app** — it does not restart the process, so a
 "relaunch" that changed nothing left the previous screen up and the setting
-looked unapplied. Terminate before launching whenever you need the app to
-actually restart.
+looked unapplied. `farm install` now terminates the app after installing,
+and `farm launch --fresh` exists (terminates then launches), so both halves
+of that trap are closed at the tool layer — reach for `--fresh` whenever you
+need the app to actually restart.
 
 ## Correction: the `exit 148` report from `baguette install`/`launch`
 
