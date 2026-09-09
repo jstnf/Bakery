@@ -47,8 +47,22 @@ cmd_tap() {
   local retries=2 duration="" verify=a11y
   while [ $# -gt 0 ]; do
     case "$1" in
-      --retries)  retries="$2"; shift 2 ;;
-      --duration) duration="$2"; shift 2 ;;
+      --retries)
+        [ $# -ge 2 ] || { echo "farm: --retries needs a value" >&2; exit 1; }
+        # Validate BEFORE this reaches `[ "$attempt" -gt "$retries" ]` below:
+        # `[` on a non-numeric operand exits 2 with a stderr message, not a
+        # true/false verdict — and because that `[ ... ] && break` is the
+        # FIRST member of an AND-OR list, `set -e` does not treat status 2 as
+        # a failure to abort on. The retry loop's only exit is that `break`,
+        # so an unvalidated --retries value taps a live device forever.
+        [[ "$2" =~ ^[0-9]+$ ]] \
+          || { echo "farm: --retries must be a non-negative integer (got '$2')" >&2; exit 1; }
+        retries="$2"; shift 2 ;;
+      --duration)
+        [ $# -ge 2 ] || { echo "farm: --duration needs a value" >&2; exit 1; }
+        [[ "$2" =~ ^[0-9]+(\.[0-9]+)?$ ]] \
+          || { echo "farm: --duration must be a non-negative number of seconds (got '$2')" >&2; exit 1; }
+        duration="$2"; shift 2 ;;
       --verify)
         [ $# -ge 2 ] || { echo "farm: --verify needs a mode" >&2; exit 1; }
         case "$2" in a11y|screenshot|none) verify="$2" ;;

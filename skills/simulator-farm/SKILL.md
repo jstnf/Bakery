@@ -38,6 +38,18 @@ reading screens, not on device management.
   already terminates the app after installing, so an install-then-launch pair
   is deterministic without `--fresh`; `--fresh` is for relaunching without a
   fresh install.)
+- **`farm launch --console <bundle-id> <role>`** streams the app's own stdout
+  to `farm`'s stdout while it runs, with pty artifacts already handled for
+  you: trailing CRs are stripped, blank lines are dropped, and so is the
+  `<bundle-id>: <pid>` line simctl itself prints to confirm the launch —
+  diagnostics (that confirmation line's absence, launch errors) go to stderr
+  instead, so app output and tool chatter never mix on one stream. It
+  requires exactly one resolved target device and refuses otherwise (it
+  can't multiplex one console across several devices).
+- **`farm launch <bundle-id> [tgt…] -- <argv…>`** forwards everything after
+  `--` to the app as its own launch arguments (`ProcessInfo.arguments`), not
+  to `farm` itself — use it for apps that branch on a launch flag (e.g. a
+  debug snapshot/reset argument) instead of a UI toggle.
 
 ## Session flow
 
@@ -173,9 +185,24 @@ reproducible:
     navigation, not the caller's control. Pixel comparison cannot resolve
     that ambiguity, so this mode declines to guess; use `--verify a11y` or
     `--verify none` there instead.
-  - It pays two screenshots (~300 ms each) rather than two `describe-ui`
-    calls, so wherever the a11y tree can't answer the question, it is also
-    the cheaper of the two verified modes — see the latency bullet below.
+  - Exit 3 ALSO covers a quiescence timeout: before it ever taps, it
+    requires two consecutive pre-tap screenshots (cropped to the masked
+    band, ~300 ms apart) to compare byte-identical, so it never mistakes an
+    already-in-flight animation for a stable pre-tap baseline. If the screen
+    never settles within 5 such captures, it exits 3 rather than trusting an
+    unstable baseline — this is a legitimate "the screen won't hold still",
+    not a tool bug; retry once the screen is expected to be idle.
+  - It captures at least four screenshots per attempt — two consecutive
+    pre-tap quiescence checks, one post-tap, and one persistence recheck ~300
+    ms later — plus roughly 1.0s of fixed sleeps between them (~2.2s of
+    overhead before `describe-ui`'s own cost even enters it). `describe-ui`
+    itself measures anywhere from 0.8s to 4.0s depending on the size of the
+    tree being dumped (see the latency bullet below), so whether this mode
+    is cheaper than `--verify a11y` depends on your current tree size, not a
+    fixed ratio — on a small, cheap tree `--verify screenshot` is the
+    SLOWER option. Reach for it because it sees pixel-only effects (title
+    fade, back-button highlight) that an a11y diff never would, not because
+    it is fast.
   Manual screenshot → Read → confirm remains the fallback for anything even
   `--verify screenshot` can't settle (e.g. a claim about color or
   composition, not presence of change).
@@ -243,9 +270,13 @@ reproducible:
   verified `farm tap` (default `--verify a11y`) pays two `describe-ui` calls
   (pre- and post-tap), so its cost roughly doubles whatever describe-ui
   costs against your current screen — before any retry. `farm tap --verify
-  screenshot` pays two screenshots instead (~300 ms each) for controls the
-  a11y tree cannot see, which is why it reads as markedly cheaper whenever
-  the tree being compared is on the expensive end of that range.
+  screenshot` instead captures at least four screenshots (two pre-tap
+  quiescence checks, one post-tap, one persistence recheck) plus ~1.0s of
+  fixed sleeps — call it ~2.2s of fixed overhead — for controls the a11y
+  tree cannot see at all. Whether that beats `--verify a11y` depends on your
+  tree size: against a large tree it can win, against a small/cheap tree
+  (like Settings above) it is the SLOWER option. Choose it for what it can
+  see, not for speed.
 - **A tap followed by a screenshot cannot sample a transition under ~600 ms.**
   Two processes, ~300 ms of connect latency each; a 300 ms morph is over before
   the second one attaches. Use `farm record <role> -o <dir> --tap <x,y>

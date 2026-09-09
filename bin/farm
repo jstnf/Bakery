@@ -51,9 +51,15 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
                                   verified tap; a11y (default) diffs the
                                   accessibility tree. screenshot diffs pixels
                                   outside a masked top band (status bar +
-                                  navigation bar, 0-Npt, measured per role —
-                                  ~6x faster than a11y, and the only mode
-                                  that sees a11y-invisible controls). exit 0:
+                                  navigation bar, 0-Npt, measured per role).
+                                  Captures at least 4 screenshots per attempt
+                                  (2 pre-tap quiescence checks + post +
+                                  persistence recheck) plus ~1.0s of sleeps;
+                                  whether that beats a11y depends on tree
+                                  size, not a fixed ratio — on a cheap tree
+                                  it is SLOWER. Use it because it sees
+                                  a11y-invisible controls, not for speed.
+                                  exit 0:
                                   pixels outside that masked band differed
                                   from the pre-tap baseline and STILL
                                   differed on a recheck ~300ms later —
