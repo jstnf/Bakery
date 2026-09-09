@@ -8,7 +8,7 @@
 
 record_lockfile() { echo "$FARM_SET/.record.$1.pid"; }   # $1 = udid
 
-now_s() { python3 -c 'import time; print(time.time())'; }
+# now_s() lives in lib/common.sh (shared with lib/wait.sh) — see it there.
 
 # EXIT-trap cleanup for cmd_record. Uses script-global (NOT local) state —
 # same pattern as lib/state.sh's clone_cleanup/_CLONE_LOCK — so it works

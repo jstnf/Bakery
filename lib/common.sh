@@ -276,6 +276,10 @@ resolve_or_die() {   # $1 = instance
 # parameterized by udid rather than closing over it, so both commands share
 # one implementation instead of two drifting copies. -------------------------
 
+now_s() { python3 -c 'import time; print(time.time())'; }   # shared by
+# lib/capture.sh and lib/wait.sh for sub-second wall-clock timestamps —
+# macOS `date` has no sub-second resolution (`date +%N` does not work here).
+
 snapshot() {   # $1 = udid → sanitized describe-ui JSON on stdout (stderr
                # dropped so baguette's own diagnostics never corrupt the JSON)
   baguette describe-ui --udid "$1" --device-set "$FARM_SET" 2>/dev/null

@@ -18,7 +18,7 @@ done
 FARM_ROOT=$(cd -P "$(dirname "$_src")/.." && pwd)
 unset _src _dir
 
-for _m in common lifecycle app state ui capture tap; do
+for _m in common lifecycle app state ui capture tap wait; do
   [ -f "$FARM_ROOT/lib/$_m.sh" ] && . "$FARM_ROOT/lib/$_m.sh"
 done
 unset _m
@@ -75,6 +75,18 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
                                   exit 0=change 1=no-effect 2=geometry-refused
                                   3=cannot-verify (tool failure, no pixel
                                   reference, or x<=44pt)
+  wait <target> --a11y-id <id> [--timeout <s>] [--interval <s>]
+                                  poll the accessibility tree until an element
+                                  with that describe-ui `identifier` appears;
+                                  --timeout (default 10) is WALL-CLOCK seconds,
+                                  not attempts x interval; --interval (default
+                                  0) is EXTRA sleep on top of describe-ui's own
+                                  ~1.8s-per-call cost, which is already the
+                                  natural poll cadence. exit 0=found 1=timed
+                                  out (valid negative — the tool worked, the
+                                  element just never appeared) 3=tool failure
+                                  (describe-ui failed, or never once returned
+                                  a usable tree in the whole wait)
   record <target> -o <dir> [--for <s>] [--tap <x,y>] [--frames <ms,…>]
                                   record the screen; --tap taps mid-recording and
                                   --frames extracts JPEGs at offsets RELATIVE to
@@ -106,6 +118,7 @@ case "$cmd" in
   launch)    cmd_launch "$@" ;;
   terminate) cmd_terminate "$@" ;;
   tap)       cmd_tap "$@" ;;
+  wait)      cmd_wait "$@" ;;
   record)    cmd_record "$@" ;;
   ui)        cmd_ui "$@" ;;
   reset-ui)  cmd_reset_ui "$@" ;;

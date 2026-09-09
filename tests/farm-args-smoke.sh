@@ -199,6 +199,38 @@ check_contains "tap --verify with no value refused" "needs a mode"
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10 --verify none
 check_contains "tap --verify none still resolves the device first" "not created in farm"
 
+# --- wait argument handling ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" wait iphone
+check_contains "wait requires --a11y-id" "requires --a11y-id"
+[ "$rc" -ne 0 ] || { echo "FAIL: wait missing --a11y-id accepted"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" wait iphone --a11y-id foo --timeout abc
+check_contains "wait rejects non-numeric timeout" "must be a non-negative number"
+[ "$rc" -ne 0 ] || { echo "FAIL: wait non-numeric timeout accepted"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" wait iphone --a11y-id foo --interval abc
+check_contains "wait rejects non-numeric interval" "must be a non-negative number"
+[ "$rc" -ne 0 ] || { echo "FAIL: wait non-numeric interval accepted"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" wait iphone --a11y-id foo --bogus
+check_contains "wait rejects unknown options" "unknown wait option"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" wait bogusrole --a11y-id foo
+check_contains "wait unknown role lists catalog" "catalog: iphone ipad small"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" wait iphone --a11y-id foo
+check_contains "wait on a missing device refused" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" wait iphone --a11y-id foo --timeout
+check_contains "wait --timeout with no value refused" "needs a value"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" wait iphone --a11y-id foo --interval
+check_contains "wait --interval with no value refused" "needs a value"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" wait iphone --a11y-id
+check_contains "wait --a11y-id with no value refused" "needs a value"
+
 # --- Task 9 checks: record argument handling ---
 
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" record
