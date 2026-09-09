@@ -59,10 +59,21 @@ You are validating {WHAT} on one simulator.
 **Procedure:**
 1. Launch: `farm launch --fresh {BUNDLE_ID} {ROLE}` (guarantees a clean
    process even if the app was already running — a plain `farm launch`
-   against a running app is a no-op); sleep 2.
-2. Read the UI: `baguette describe-ui --udid {UDID} --device-set "{DEVICE_SET}" 2>/dev/null`
+   against a running app is a no-op).
+2. Wait for readiness instead of guessing a fixed delay: `farm wait {ROLE}
+   --a11y-id <identifier-you-expect-post-launch>` polls the accessibility
+   tree until an element with that `identifier` appears (exit 0), or times
+   out (`--timeout`, default 10s wall-clock; exit 1 — valid negative, not a
+   tool failure) or fails to reach the tool at all (exit 3). A fixed
+   `sleep 2` here is exactly what `farm wait` replaces: on a slower launch it
+   reads the UI too early and a readiness check false-negatives — this
+   happened in the field on first use of this contract. If you have no
+   identifier to wait on yet (you don't know the post-launch tree), a brief
+   `sleep 1`–`2` settle before your first read is still reasonable — but
+   prefer `farm wait` whenever you can name a target element.
+3. Read the UI: `baguette describe-ui --udid {UDID} --device-set "{DEVICE_SET}" 2>/dev/null`
    (2>/dev/null is mandatory — stderr corrupts the JSON).
-3. Your coordinate space is the ROOT NODE's frame, in points. Confirm it
+4. Your coordinate space is the ROOT NODE's frame, in points. Confirm it
    yourself; expected ≈ {EXPECTED_POINTS} but trust what you read, and re-read
    if a tap lands wrong. Observed portrait root frames on this farm, for
    sanity-checking only — never as a substitute for reading it:
@@ -70,7 +81,7 @@ You are validating {WHAT} on one simulator.
    looks nothing like your device's expected portrait size means something is
    wrong (mid-boot, wrong frontmost app, a rotated device) — stop and report,
    do not tap.
-4. Taps: `farm tap {ROLE} <x> <y>` — it snapshots the a11y tree, taps,
+5. Taps: `farm tap {ROLE} <x> <y>` — it snapshots the a11y tree, taps,
    re-snapshots, prints what changed, and retries silent drops. Use the ROLE
    form, not a raw UDID: it resolves to exactly your {UDID}, and only the role
    form enables the pre-tap geometry gate (root frame checked against {ROLE}'s
@@ -87,23 +98,31 @@ You are validating {WHAT} on one simulator.
    button, a decorative overlay, SwiftUI content drawn by a modifier), the
    a11y form above will report exit 1 even when the tap landed. Use `farm
    tap {ROLE} <x> <y> --verify screenshot` instead — it diffs pixels below a
-   masked top-chrome band (status bar + nav bar) rather than a11y nodes, and
-   is faster (two screenshots, not two describe-ui reads). Its contract is
-   narrow: exit 0 confirms SOME durable on-screen effect outside the masked
-   band, still present ~300ms later — NOT that your specific control fired;
-   exit 1 is "not confirmed", never "nothing happened"; exit 3 for any
-   x ≤ 44pt — it refuses outright, because a touch that close to the leading
-   edge can be claimed by the system back-swipe recognizer instead of your
-   app, so use `--verify a11y` or `--verify none` there. Reach for `--verify
-   none` only when you will verify the effect yourself right after.
-5. VERIFY EVERY TAP: for anything neither verify mode above confirmed
+   masked top-chrome band (status bar + nav bar) rather than a11y nodes. It
+   captures at least four screenshots per attempt (two pre-tap quiescence
+   checks, one post-tap, one persistence recheck) plus ~1.0s of fixed
+   sleeps — whether that beats `--verify a11y` depends on your tree size,
+   not a fixed speedup; reach for it because it sees pixel-only effects
+   a11y never would, not because it's fast. Its contract is narrow: exit 0
+   confirms SOME durable on-screen effect outside the masked band, still
+   present ~300ms later — NOT that your specific control fired; exit 1 is
+   "not confirmed", never "nothing happened"; exit 3 for any x ≤ 44pt — it
+   refuses outright, because a touch that close to the leading edge can be
+   claimed by the system back-swipe recognizer instead of your app, so use
+   `--verify a11y` or `--verify none` there. Exit 3 ALSO means the screen
+   never quiesced: it requires two consecutive pre-tap captures to compare
+   byte-identical before it trusts a baseline, and gives up after 5 tries —
+   that's a real "the screen won't hold still" outcome, not a tool bug;
+   retry once you expect the screen to be idle. Reach for `--verify none`
+   only when you will verify the effect yourself right after.
+6. VERIFY EVERY TAP: for anything neither verify mode above confirmed
    (visual-only change `--verify screenshot` still can't settle, or an exit 1
    you need to explain), screenshot (`baguette screenshot --udid {UDID}
    --device-set … --scale 2 -o f.jpg`), Read it, confirm the expected state
    change BEFORE continuing. `{"ok":true}` proves delivery, not effect.
    If a tap lands wrong: re-run describe-ui (the view may have scrolled) and
    recalibrate on a target with an unmistakable visual result.
-6. Leave the device clean: `farm reset-ui {ROLE}` restores light appearance,
+7. Leave the device clean: `farm reset-ui {ROLE}` restores light appearance,
    large content size, contrast off, and Reduce Motion off in one call. If
    you changed any of those for a check, run this before you report — and
    say in your report that you did.

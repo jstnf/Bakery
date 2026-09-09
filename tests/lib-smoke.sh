@@ -29,7 +29,12 @@ check "lib/common.sh sources standalone and role_of works" $?
 check "lib/common.sh exposes is_standing" $?
 
 # 2. Every module the dispatcher sources exists and is syntactically valid.
-for m in common lifecycle app tap; do
+#    Derived from bin/farm's own `for _m in ...` sourcing loop so this list
+#    cannot silently drift out of sync with the dispatcher again.
+modules=$(sed -n "s/^for _m in \(.*\); do$/\1/p" "$FARM_BIN")
+[ -n "$modules" ]
+check "bin/farm's sourcing loop is parseable" $?
+for m in $modules; do
   bash -n "$REPO/lib/$m.sh"
   check "lib/$m.sh parses" $?
 done

@@ -199,6 +199,34 @@ check_contains "tap --verify with no value refused" "needs a mode"
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10 --verify none
 check_contains "tap --verify none still resolves the device first" "not created in farm"
 
+# BLOCKER regression: an unvalidated --retries reaches `[ "$attempt" -gt
+# "$retries" ]` in an AND-OR list, whose non-numeric `[` failure (status 2)
+# `set -e` does not treat as an abort — the tap retry loop then never breaks
+# and taps a live device forever. Must be refused at parse time, immediately.
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10 --retries abc
+check_contains "tap rejects a non-numeric --retries" "must be a non-negative integer"
+[ "$rc" -ne 0 ] || { echo "FAIL: tap non-numeric --retries accepted"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10 --retries ""
+check_contains "tap rejects an empty --retries" "must be a non-negative integer"
+[ "$rc" -ne 0 ] || { echo "FAIL: tap empty --retries accepted"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10 --retries
+check_contains "tap --retries with no value refused" "needs a value"
+[ "$rc" -ne 0 ] || { echo "FAIL: tap --retries with no value accepted"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10 --duration abc
+check_contains "tap rejects a non-numeric --duration" "must be a non-negative number of seconds"
+[ "$rc" -ne 0 ] || { echo "FAIL: tap non-numeric --duration accepted"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10 --duration ""
+check_contains "tap rejects an empty --duration" "must be a non-negative number of seconds"
+[ "$rc" -ne 0 ] || { echo "FAIL: tap empty --duration accepted"; fails=$((fails + 1)); }
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" tap iphone-2 10 10 --duration
+check_contains "tap --duration with no value refused" "needs a value"
+[ "$rc" -ne 0 ] || { echo "FAIL: tap --duration with no value accepted"; fails=$((fails + 1)); }
+
 # --- wait argument handling ---
 
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" wait iphone

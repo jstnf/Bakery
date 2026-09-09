@@ -35,6 +35,17 @@ for _ in $(seq 1 30); do
   [ "$d" = "390x844" ] && break
   sleep 3
 done
+# Device-creation failure must fail loudly (matches tap-verify-smoke.sh and
+# wait-smoke.sh), not silently fall through and let every later assertion in
+# this script fail confusingly against a device that was never usable.
+[ "$d" = "390x844" ]
+check "device reached SpringBoard with the expected root frame" $?
+if [ "$d" != "390x844" ]; then
+  echo "FAIL: small-2 never reached SpringBoard — cannot continue" >&2
+  echo
+  echo "record-smoke: $fails FAILURE(S)"
+  exit 1
+fi
 
 # 1. A plain recording produces a real movie, with no --frames requested the
 #    JSON reports an empty array (not a bogus one-element ["[]"] — a real bug
@@ -56,11 +67,19 @@ check "record lock released after finishing" $?
 "$FARM_BIN" record small-2 -o "$OUT/second" --for 2 >/dev/null 2>&1
 check "a second recording succeeds after the first" $?
 
-# 3. A live lock is refused.
+# 3. A live lock is refused — specifically, with the "already recording"
+#    message, and no movie is produced. Asserting only a non-zero exit lets
+#    ANY unrelated failure (e.g. a broken simctl invocation) pass this check;
+#    pin the actual refusal and its effect (or lack of one).
 echo $$ > "$SET/.record.$udid.pid"      # this test's own pid: definitely alive
-"$FARM_BIN" record small-2 -o "$OUT/blocked" --for 2 >/dev/null 2>&1
-[ $? -ne 0 ]
-check "a live record lock is refused" $?
+err=$("$FARM_BIN" record small-2 -o "$OUT/blocked" --for 2 2>&1 >/dev/null)
+rc=$?
+[ "$rc" -ne 0 ]
+check "a live record lock is refused (non-zero exit)" $?
+printf '%s' "$err" | grep -q "is already recording"
+check "a live record lock names the specific refusal" $?
+[ ! -e "$OUT/blocked/out.mov" ]
+check "a live-lock refusal produces no movie" $?
 rm -f "$SET/.record.$udid.pid"
 
 # 4. A stale lock (dead pid) is reaped rather than blocking forever.
@@ -103,13 +122,40 @@ row=$(baguette describe-ui --udid "$udid" --device-set "$SET" 2>/dev/null \
 [ -n "$row" ]
 check "located the Accessibility row to tap" $?
 
-res=$("$FARM_BIN" record small-2 -o "$OUT/tapped" --tap "$row" --for 2 --frames 0,150,400 2>/dev/null)
+res=$("$FARM_BIN" record small-2 -o "$OUT/tapped" --tap "$row" --for 2 --frames 0,150,400,1000 2>/dev/null)
 printf '%s' "$res" | jq -e '.tap_offset_s > 0' >/dev/null
 check "tap offset recorded and non-zero" $?
-printf '%s' "$res" | jq -e '.frames | length == 3' >/dev/null
-check "three frames extracted" $?
+printf '%s' "$res" | jq -e '.frames | length == 4' >/dev/null
+check "four frames extracted" $?
 [ -s "$OUT/tapped/f150.jpg" ]
 check "the +150ms frame is a real JPEG" $?
+
+# A frame extracted at the WRONG seek time is still a valid non-empty JPEG —
+# length==4 and "-s" above pass even if the seek arithmetic (tap_offset +
+# ms/1000, lib/capture.sh) is broken and every offset lands on the same
+# instant. Prove the seek actually moved: the Accessibility row tap
+# navigates, so the +0ms frame (at the tap itself) and the +1000ms frame
+# (well into/after the navigation transition) must be BYTES-DIFFERENT.
+# +400ms was measured (2026-09-08, directly against this harness) to still
+# be byte-identical to +0ms/+150ms in every trial — tap delivery latency
+# (baguette tap ~340ms) plus the push-navigation animation eat the first
+# several hundred ms, so the transition is not yet visible in the recorded
+# movie that early. +700ms differed from +0ms in 4/4 isolated trials (fresh
+# and warmed-up devices) but was observed to NOT differ in one run of the
+# full suite under heavier concurrent machine load — so +1000ms was chosen
+# for margin, and was confirmed to differ from +0ms in every trial,
+# including the reused-device case (small-2 already has several recordings
+# behind it by this point in the suite). If the seek arithmetic regressed to
+# a constant (or to always seeking to 0), every f*.jpg would be extracted
+# from the same instant in the movie and this md5 comparison would fail —
+# which is exactly what was observed at the too-early +400ms offset, for a
+# timing reason rather than a seek-arithmetic one.
+[ -s "$OUT/tapped/f0.jpg" ] && [ -s "$OUT/tapped/f1000.jpg" ]
+check "the +0ms and +1000ms frames both extracted" $?
+md5_0=$(md5 -q "$OUT/tapped/f0.jpg" 2>/dev/null)
+md5_1000=$(md5 -q "$OUT/tapped/f1000.jpg" 2>/dev/null)
+[ -n "$md5_0" ] && [ -n "$md5_1000" ] && [ "$md5_0" != "$md5_1000" ]
+check "the +0ms and +1000ms frames differ (seek arithmetic actually moved)" $?
 
 echo
 if [ "$fails" -eq 0 ]; then echo "record-smoke: ALL OK"; else
