@@ -206,7 +206,7 @@ check_contains "wait requires --a11y-id" "requires --a11y-id"
 [ "$rc" -ne 0 ] || { echo "FAIL: wait missing --a11y-id accepted"; fails=$((fails + 1)); }
 
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" wait iphone --a11y-id foo --timeout abc
-check_contains "wait rejects non-numeric timeout" "must be a positive number"
+check_contains "wait rejects non-numeric timeout" "must be a non-negative number"
 [ "$rc" -ne 0 ] || { echo "FAIL: wait non-numeric timeout accepted"; fails=$((fails + 1)); }
 
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" wait iphone --a11y-id foo --interval abc

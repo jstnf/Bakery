@@ -21,30 +21,42 @@
 #
 # snapshot() (lib/common.sh) already drops baguette's stderr, so
 # describe-ui's own diagnostics can never corrupt the JSON on stdout — the
-# exact footgun this project's docs warn about elsewhere. now_s() is defined
-# in lib/capture.sh and shared here rather than duplicated; bin/farm's
-# sourcing loop must source capture before wait for that name to be bound
-# (it already does).
+# exact footgun this project's docs warn about elsewhere. cmd_wait also
+# CALLS now_s() (lib/common.sh, shared with lib/capture.sh) for sub-second
+# wall-clock timestamps. That is a call-time dependency, not a source-order
+# one: bash resolves a function name when it is invoked, not when the file
+# defining the caller is sourced, and this module has no top-level code that
+# runs during sourcing — so wherever now_s() ends up defined, cmd_wait finds
+# it correctly regardless of where "wait" sits in bin/farm's sourcing loop
+# relative to whichever module defines it. Worth knowing about as a
+# cross-module call; not something the sourcing order needs to protect.
 #
-# Interval/timeout honesty: describe-ui measures ~1.8s per call on this
-# machine. A caller who reads "--interval 0.5" as "checks roughly twice a
-# second" and picks --timeout accordingly on that belief will be wrong by a
-# factor of ~4-5x, because each cycle is dominated by describe-ui's own cost,
-# not the sleep between calls — reproducing, with different numbers, the
-# exact bug this command exists to prevent. So: --interval defaults to 0
-# (poll again immediately; describe-ui's own ~1.8s cost is already the
-# natural cadence, and adding sleep on top of it by default would just be
-# dead time dressed up as a knob). --timeout is always wall-clock seconds,
-# measured with now_s() (python3 time.time(), the only sub-second clock this
-# codebase has access to on macOS), never "N attempts x nominal interval". A
-# new poll is never STARTED once the deadline has passed, but an
-# already-in-flight describe-ui call is allowed to finish rather than killed
-# — killing it would need the same background-process/pgrep machinery
-# lib/capture.sh's recorder needs, which is disproportionate for a call that
-# already completes in ~1.8s on its own. So the worst-case overshoot past
-# --timeout is bounded by one describe-ui round trip, not unbounded and not
-# a multiple of attempts — a world away from the fixed-delay bug that
-# motivated this command.
+# Interval/timeout honesty: describe-ui's cost is NOT a fixed constant — it
+# is tree-size dependent, and this project has measured it anywhere from
+# ~0.4-0.5s (Settings' small tree) up to ~1.8-2.4s (a larger frontmost app
+# tree) on the same machine. A caller who assumes one end of that range and
+# picks --timeout/--interval accordingly can be wrong by 4-5x in either
+# direction — the exact bug this command exists to prevent, just relocated
+# from "wrong fixed delay" to "wrong assumed poll cost". So: --interval
+# defaults to 0 (poll again immediately; whatever describe-ui costs on the
+# screen actually being polled is already the natural cadence, and a default
+# sleep on top of it would just be dead time dressed up as a knob — though at
+# the cheap end of the measured range, --interval 0 is genuine back-to-back
+# polling with no slack at all, not "close to" back-to-back the way it is at
+# the expensive end). --interval exists precisely for a caller who knows
+# their tree is cheap and wants to throttle it deliberately. --timeout is
+# always wall-clock seconds, measured with now_s() (python3 time.time(), the
+# only sub-second clock this codebase has access to on macOS), never "N
+# attempts x nominal interval". A new poll is never STARTED once the
+# deadline has passed, but an already-in-flight describe-ui call is allowed
+# to finish rather than killed — killing it would need the same
+# background-process/pgrep machinery lib/capture.sh's recorder needs, which
+# is disproportionate for a call that completes on its own in well under a
+# handful of seconds even at the expensive end of the measured range. So the
+# worst-case overshoot past --timeout is bounded by one describe-ui round
+# trip on whatever tree is being polled, not unbounded and not a multiple of
+# attempts — a world away from the fixed-delay bug that motivated this
+# command.
 #
 # Exit codes (house contract: 0 success, 1 negative-but-valid, 2
 # refused/untrustworthy, 3 tool failure):
@@ -90,8 +102,13 @@ cmd_wait() {
         # command under bash 3.2, so a trailing `|| exit` would never even
         # run — this is a house-documented shipped-bug family, and this
         # command does time arithmetic in a loop, so it applies directly.
+        # 0 is accepted deliberately: it means "check once, immediately,
+        # and don't wait" — a legitimate degenerate case (a caller certain
+        # the element is either already there or never coming), not an
+        # error. The message says what the code actually enforces
+        # (non-negative), not a stricter rule it doesn't.
         [[ "$2" =~ ^[0-9]+(\.[0-9]+)?$ ]] \
-          || { echo "farm: --timeout must be a positive number of seconds (got '$2')" >&2; exit 1; }
+          || { echo "farm: --timeout must be a non-negative number of seconds (got '$2')" >&2; exit 1; }
         timeout="$2"; shift 2 ;;
       --interval)
         [ $# -ge 2 ] || { echo "farm: --interval needs a value" >&2; exit 1; }
