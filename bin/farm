@@ -18,7 +18,7 @@ done
 FARM_ROOT=$(cd -P "$(dirname "$_src")/.." && pwd)
 unset _src _dir
 
-for _m in common lifecycle app state ui capture tap wait; do
+for _m in common lifecycle app state ui capture tap wait fold; do
   [ -f "$FARM_ROOT/lib/$_m.sh" ] && . "$FARM_ROOT/lib/$_m.sh"
 done
 unset _m
@@ -26,7 +26,9 @@ unset _m
 usage() {
   cat >&2 <<'EOF'
 usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
-  up                              create missing standing devices, boot all (headless, idempotent)
+  up [duo]                        create missing standing devices, boot all (headless, idempotent);
+                                  naming an opt-in role (duo: iPhone Duo, iOS 27.2) creates it too,
+                                  and one that already exists is always booted
   status [--json]                 per-device role/tier/name/udid/state; --json for agents
   farms                           list farms under ~/Library/Developer/Farms
   udid <target>                   print one UDID (target: role | instance | full name)
@@ -97,6 +99,17 @@ usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
                                   record the screen; --tap taps mid-recording and
                                   --frames extracts JPEGs at offsets RELATIVE to
                                   that tap (the only way to see a <600ms transition)
+  fold <target> closed|open|tall [--timeout s]
+                                  fold a foldable (duo): closed = outer panel lit;
+                                  open = inner panel, natural landscape posture;
+                                  tall = inner panel, UI upright. Waits until
+                                  describe-ui reports that state and prints the
+                                  posture JSON. exit 0=reached 1=timed out
+                                  3=baguette failed (hinge needs baguette >= 0.6)
+  posture <target>                a foldable's fold state as JSON: posture
+                                  (closed|open|tall|other|none), litPanel,
+                                  orientation, hingeDegrees, and the tap space
+                                  (points) and screenshot size (pixels)
   ui <target> [--appearance light|dark] [--content-size <s>]
      [--reduce-motion on|off] [--increase-contrast on|off]
                                   read (no flags) or set per-device UI settings
@@ -111,7 +124,7 @@ EOF
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
-  up)        cmd_up ;;
+  up)        cmd_up "$@" ;;
   status)    cmd_status "$@" ;;
   udid)      cmd_udid "$@" ;;
   farms)     cmd_farms ;;
@@ -126,6 +139,8 @@ case "$cmd" in
   tap)       cmd_tap "$@" ;;
   wait)      cmd_wait "$@" ;;
   record)    cmd_record "$@" ;;
+  fold)      cmd_fold "$@" ;;
+  posture)   cmd_posture "$@" ;;
   ui)        cmd_ui "$@" ;;
   reset-ui)  cmd_reset_ui "$@" ;;
   serve)     cmd_serve "$@" ;;

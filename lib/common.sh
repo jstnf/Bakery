@@ -25,33 +25,70 @@ valid_farm_name "$FARM" || {
 }
 FARMS_ROOT="$HOME/Library/Developer/Farms"
 FARM_SET="$FARMS_ROOT/$FARM"
-RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-26-5"
 
-# Role catalog: role → device type + MEASURED portrait reference geometry.
-# The farm-tap geometry gate keys on reference_points_for, so adding a role
-# REQUIRES a measured value: boot one device of the type, run describe-ui in
-# portrait, and record the root frame here as WxH. Keep CATALOG, the five
-# case tables, and this comment in sync.
-CATALOG=(iphone ipad small)
+# Role catalog: role → device type + runtime + MEASURED portrait reference
+# geometry. The farm-tap geometry gate keys on reference_points_for, so adding
+# a role REQUIRES a measured value: boot one device of the type, run
+# describe-ui in portrait, and record the root frame here as WxH. Keep
+# CATALOG, the case tables, and this comment in sync.
+CATALOG=(iphone ipad small duo)
 
 # Standing matrix: always-ready devices, identical in every farm. Anything in
 # a set that is NOT named <farm>-<standing role> is ephemeral by definition.
 STANDING=(iphone ipad small)
+
+# Opt-in standing roles: standing when present (never swept by clean, rm
+# needs --standing), but only created on request — `farm up duo` — so every
+# farm's plain `farm up` doesn't pay for an iOS 27 foldable it never drives.
+# A plain `farm up` still boots one that already exists.
+OPTIONAL_STANDING=(duo)
+
+runtime_for() {
+  case "$1" in
+    iphone|ipad|small) echo com.apple.CoreSimulator.SimRuntime.iOS-26-5 ;;
+    # The iPhone Duo device type exists only on iOS 27.1 and on this
+    # device-specific 27.2 runtime; every Duo measurement in this file was
+    # taken on 27.2 (24B91016s).
+    duo)               echo com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4 ;;
+    *)                 return 1 ;;
+  esac
+}
 
 devicetype_for() {
   case "$1" in
     iphone) echo com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro ;;
     ipad)   echo com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB ;;
     small)  echo com.apple.CoreSimulator.SimDeviceType.iPhone-16e ;;
+    duo)    echo com.apple.CoreSimulator.SimDeviceType.iPhone-Duo ;;
     *)      return 1 ;;
   esac
 }
 
-reference_points_for() {
+# Foldables have no single reference geometry: which panel is lit (and so the
+# coordinate space, pixel size and chrome mask) depends on fold state. Their
+# lookups below take a posture as $2 — closed | open | tall, see posture_of.
+is_foldable() { [ "$1" = duo ]; }
+
+# Duo geometry, measured 2026-12-16 with baguette 0.6.0 on iOS 27.2. Gesture
+# space and describe-ui child frames are the LIT PANEL's own portrait grid
+# (describe-ui's `.screen`), the same grid as `baguette screenshot`'s pixels
+# ÷ 3 — NOT the app window: unfolded in its natural posture the window is
+# 951x669 landscape, drawn sideways in a 669x951 panel, and the screenshot is
+# that panel buffer, unrotated.
+#   closed  outer panel (screenId 1, litPanel primary)    466x678  1398x2034
+#   open    inner panel, natural landscape-left posture   669x951  2007x2853
+#   tall    inner panel, UI upright (held tall)           669x951  2007x2853
+reference_points_for() {   # $1 = role, $2 = posture (foldables only)
   case "$1" in
     iphone) echo "402x874" ;;
     ipad)   echo "1032x1376" ;;
     small)  echo "390x844" ;;
+    duo)
+      case "${2:-}" in
+        closed)    echo "466x678" ;;
+        open|tall) echo "669x951" ;;
+        *)         return 1 ;;
+      esac ;;
     *)      return 1 ;;
   esac
 }
@@ -64,6 +101,12 @@ reference_pixels_for() {
     iphone) echo "1206x2622" ;;
     ipad)   echo "2064x2752" ;;
     small)  echo "1170x2532" ;;
+    duo)
+      case "${2:-}" in
+        closed)    echo "1398x2034" ;;
+        open|tall) echo "2007x2853" ;;
+        *)         return 1 ;;
+      esac ;;
     *)      return 1 ;;
   esac
 }
@@ -129,6 +172,30 @@ top_chrome_band_pt_for() {
   esac
 }
 
+# Chrome mask as "TOP LEFT RIGHT" bands in POINTS of the screenshot's own
+# (panel) grid. Every non-foldable role is a top band only (above). The Duo's
+# status items and navigation chrome move with fold state, measured
+# 2026-12-16 on Settings > General / About in each posture:
+#   closed  right column: status items AND the back chevron sit at x>=399pt
+#           (safe-area right inset 84pt) — no top nav bar at all.
+#   open    the UI is landscape-left inside a portrait buffer, so its right
+#           edge (status items, back button: y<=67pt; safe-area 84pt) is the
+#           buffer's TOP band and its top edge (nav title, x<=59pt → 60) is
+#           the buffer's LEFT band.
+#   tall    top band: back button bottom 72pt, safe-area top 82pt → 82.
+chrome_mask_pt_for() {   # $1 = role, $2 = posture (foldables only)
+  case "$1" in
+    duo)
+      case "${2:-}" in
+        closed) echo "0 0 84" ;;
+        open)   echo "84 60 0" ;;
+        tall)   echo "82 0 0" ;;
+        *)      return 1 ;;
+      esac ;;
+    *) local t; t=$(top_chrome_band_pt_for "$1") || return 1; echo "$t 0 0" ;;
+  esac
+}
+
 # REMOVED: a bottom home-indicator mask (44 native px on iphone/small, 30 on
 # ipad) used to live here as `home_band_px_for`, applied defensively on the
 # strength of a field report — from a different (ImageMagick-based) capture
@@ -176,8 +243,21 @@ role_of() { echo "$1" | sed -E 's/-[0-9]+$//'; }   # "iphone-2" → "iphone"
 
 is_standing() {                          # $1 = instance
   local r
-  for r in "${STANDING[@]}"; do [ "$1" = "$r" ] && return 0; done
+  for r in "${STANDING[@]}" "${OPTIONAL_STANDING[@]}"; do [ "$1" = "$r" ] && return 0; done
   return 1
+}
+
+is_optional_standing() {                 # $1 = instance
+  local r
+  for r in "${OPTIONAL_STANDING[@]}"; do [ "$1" = "$r" ] && return 0; done
+  return 1
+}
+
+standing_present() {   # core standing roles always; opt-in ones only if created
+  local r
+  for r in "${STANDING[@]}"; do echo "$r"; done
+  for r in "${OPTIONAL_STANDING[@]}"; do [ -n "$(udid_for "$r")" ] && echo "$r"; done
+  return 0
 }
 
 require_role() {
@@ -216,7 +296,7 @@ udid_in_set() {   # $1 = device set path, $2 = full device name → udid or empt
 ensure_created() {   # $1 = role → echoes udid
   local u; u=$(udid_for "$1")
   if [ -z "$u" ]; then
-    u=$(simctl create "$(name_for "$1")" "$(devicetype_for "$1")" "$RUNTIME")
+    u=$(simctl create "$(name_for "$1")" "$(devicetype_for "$1")" "$(runtime_for "$1")")
     echo "created $1 → $u" >&2
   fi
   echo "$u"
@@ -291,7 +371,35 @@ project()  { jq -S '[.. | objects | select(has("role")) |
                      {role, label, value,
                       frame: {x: (.frame.x|round), y: (.frame.y|round),
                               w: (.frame.width|round), h: (.frame.height|round)}}]'; }
-dims() { jq -r '"\(.frame.width|round)x\(.frame.height|round)"'; }
+# Gesture space: describe-ui's `.screen` (baguette >= 0.5, the lit panel's
+# own grid) when present, else the root frame (older baguette). The two agree
+# on every non-foldable role; on an unfolded Duo the root frame is the
+# sideways app window (951x669 at y=282) and only `.screen` is tap space.
+dims() { jq -r '(.screen // .frame) | "\(.width|round)x\(.height|round)"'; }
+
+# Fold state from one describe-ui tree: closed | open | tall, or "other"
+# (inner panel at an orientation the farm does not drive) / "none" (no lit
+# panel reported — not a foldable, or a baguette without `.screen`).
+posture_of() {
+  jq -r '.screen as $s
+    | if ($s.target.litPanel // null) == null then "none"
+      elif $s.target.litPanel == "primary" then "closed"
+      elif $s.orientation == "landscape-left" then "open"
+      elif $s.orientation == "portrait" then "tall"
+      else "other" end'
+}
+
+# Tap coordinate space for a device, as WxH: the role's reference for fixed
+# roles, the lit panel's for a foldable (one describe-ui read). Returns 1 when
+# a foldable reports no posture the farm knows.
+tap_space_for() {   # $1 = role, $2 = udid
+  if is_foldable "$1"; then
+    local p; p=$(snapshot "$2" | posture_of 2>/dev/null) || return 1
+    reference_points_for "$1" "$p"
+  else
+    reference_points_for "$1"
+  fi
+}
 
 # --- tags: free-form per-device annotations, keyed by UDID -------------------
 # Keyed by UDID, not name, so a clone copies state explicitly (see farm clone)

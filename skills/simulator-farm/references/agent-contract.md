@@ -80,7 +80,12 @@ You are validating {WHAT} on one simulator.
    `iphone` 402x874, `ipad` 1032x1376, `small` 390x844. A root frame that
    looks nothing like your device's expected portrait size means something is
    wrong (mid-boot, wrong frontmost app, a rotated device) — stop and report,
-   do not tap.
+   do not tap. **On `duo` the coordinate space is NOT the root frame:** it is
+   describe-ui's `.screen` (the lit panel's grid), which `farm posture
+   {ROLE}` prints as `points` — 466x678 folded, 669x951 unfolded. Unfolded
+   in the natural posture the root frame reads 951x669@0,282 and the UI is
+   sideways in that grid; take points from child frames, and change fold
+   state only with `farm fold`.
 5. Taps: `farm tap {ROLE} <x> <y>` — it snapshots the a11y tree, taps,
    re-snapshots, prints what changed, and retries silent drops. Use the ROLE
    form, not a raw UDID: it resolves to exactly your {UDID}, and only the role
@@ -98,7 +103,8 @@ You are validating {WHAT} on one simulator.
    button, a decorative overlay, SwiftUI content drawn by a modifier), the
    a11y form above will report exit 1 even when the tap landed. Use `farm
    tap {ROLE} <x> <y> --verify screenshot` instead — it diffs pixels below a
-   masked top-chrome band (status bar + nav bar) rather than a11y nodes. It
+   masked top-chrome band (status bar + nav bar; on `duo` a band or column
+   that follows the fold state) rather than a11y nodes. It
    captures at least four screenshots per attempt (two pre-tap quiescence
    checks, one post-tap, one persistence recheck) plus ~1.0s of fixed
    sleeps — whether that beats `--verify a11y` depends on your tree size,

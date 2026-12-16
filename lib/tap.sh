@@ -41,6 +41,26 @@ crop_bands() {   # $1 = in.jpg, $2 = out.jpg, $3 = top band PIXELS
   sips -c $((h - $3)) "$w" --cropOffset $(($3 + 1)) 0 "$1" --out "$2" >/dev/null 2>&1
 }
 
+# Masks chrome bands that are not a plain top band — the Duo's status column
+# and sideways nav bar (chrome_mask_pt_for in lib/common.sh) — by painting
+# them black, then writing headerless PPM so identical pixels give identical
+# bytes for the md5 compare. A top-only mask still goes through crop_bands
+# above, unchanged, so the three phone/tablet roles keep their measured path.
+mask_chrome() {   # $1 = in.jpg, $2 = out, $3 top px, $4 left px, $5 right px
+  if [ "$4" -eq 0 ] && [ "$5" -eq 0 ]; then crop_bands "$1" "$2" "$3"; return; fi
+  command -v magick >/dev/null 2>&1 \
+    || { echo "farm: ImageMagick (magick) is needed to mask a foldable's chrome" >&2; return 1; }
+  local w h
+  w=$(sips -g pixelWidth "$1" 2>/dev/null | awk '/pixelWidth:/{print $2}')
+  h=$(sips -g pixelHeight "$1" 2>/dev/null | awk '/pixelHeight:/{print $2}')
+  [[ "$w" =~ ^[0-9]+$ ]] && [[ "$h" =~ ^[0-9]+$ ]] || return 1
+  local draw=()
+  [ "$3" -gt 0 ] && draw+=(-draw "rectangle 0,0 $((w - 1)),$(($3 - 1))")
+  [ "$4" -gt 0 ] && draw+=(-draw "rectangle 0,0 $(($4 - 1)),$((h - 1))")
+  [ "$5" -gt 0 ] && draw+=(-draw "rectangle $((w - $5)),0 $((w - 1)),$((h - 1))")
+  magick "$1" -fill black "${draw[@]}" "ppm:$2" >/dev/null 2>&1
+}
+
 cmd_tap() {
   [ $# -ge 3 ] || { echo "usage: farm tap <role|instance|full-name|udid> <x> <y> [--verify a11y|screenshot|none] [--retries N] [--duration s]" >&2; exit 1; }
   local target="$1" x="$2" y="$3"; shift 3
@@ -72,19 +92,30 @@ cmd_tap() {
     esac
   done
 
-  local udid inst="" role="" ref=""
+  local udid inst="" role="" ref="" posture=""
   if [[ "$target" =~ ^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$ ]]; then
     udid="$target"   # raw UDID: no geometry gate (role unknown)
   else
     inst=$(instance_of "$target")
     require_instance "$inst"
     role=$(role_of "$inst")
-    ref=$(reference_points_for "$role")
     udid=$(resolve_or_die "$inst")
+    # A foldable's reference depends on which panel is lit, so it is read
+    # from the device below (the a11y path reuses its own pre-tap tree).
+    is_foldable "$role" || ref=$(reference_points_for "$role")
   fi
+  # Foldable whose fold state isn't known yet → read it now (one describe-ui).
+  foldable_ref_or_die() {
+    [ -n "$posture" ] || posture=$(snapshot "$udid" | posture_of 2>/dev/null) || posture=""
+    ref=$(reference_points_for "$role" "$posture") || {
+      echo "farm: geometry sanity FAILED for $role: fold state '${posture:-unreadable}' is not closed/open/tall — run 'farm fold $inst <state>' (needs baguette >= 0.6) — refusing to tap" >&2
+      exit 2
+    }
+  }
 
   if [ "$verify" = "none" ]; then
     # No gate and no comparison: only 0 (delivered) or 3 (tool failure).
+    if [ -n "$role" ] && is_foldable "$role"; then foldable_ref_or_die; fi
     local tapargs=(--udid "$udid" --device-set "$FARM_SET" --x "$x" --y "$y")
     if [ -n "$ref" ]; then
       tapargs+=(--width "${ref%x*}" --height "${ref#*x}")
@@ -149,19 +180,33 @@ cmd_tap() {
       exit 3
     fi
 
-    local pxref top_chrome_pt
-    pxref=$(reference_pixels_for "$role")
-    top_chrome_pt=$(top_chrome_band_pt_for "$role")
+    if is_foldable "$role"; then
+      foldable_ref_or_die
+      # Unfolded in the natural posture the UI's leading edge is the panel
+      # buffer's BOTTOM edge (landscape-left in a portrait buffer), so the
+      # back-swipe zone is the last 44pt of y, not the first 44pt of x.
+      if [ "$posture" = open ]; then
+        [[ "$y" =~ ^-?[0-9]+$ ]] || { echo "farm: tap y must be an integer, got '$y'" >&2; exit 3; }
+        if [ "$y" -ge $(( ${ref#*x} - 44 )) ]; then
+          echo "farm: --verify screenshot cannot trust a pixel comparison within 44pt of the UI's leading edge (unfolded natural posture: y>=$(( ${ref#*x} - 44 ))) — use --verify a11y or --verify none instead" >&2
+          exit 3
+        fi
+      fi
+    fi
+    local pxref mask_pt
+    pxref=$(reference_pixels_for "$role" "$posture")
+    mask_pt=$(chrome_mask_pt_for "$role" "$posture")
 
     local w; w=$(mktemp -d -t farmtapshot)
     trap 'rm -rf "$w"' EXIT
 
-    # top_chrome_pt is in points; the screenshot is native pixels. Derive the
+    # The mask is in points; the screenshot is native pixels. Derive the
     # scale from the reference tables rather than hardcoding 2x/3x per role.
     # Computed before any capture: doesn't depend on one.
-    local ptref; ptref=$(reference_points_for "$role")
+    local ptref; ptref=$(reference_points_for "$role" "$posture")
     local dev_scale=$(( ${pxref%x*} / ${ptref%x*} ))
-    local top_chrome_px=$(( top_chrome_pt * dev_scale ))
+    local mt ml mr; read -r mt ml mr <<< "$mask_pt"
+    local top_chrome_px=$(( mt * dev_scale )) left_px=$(( ml * dev_scale )) right_px=$(( mr * dev_scale ))
 
     # Quiescence gate: a pre-capture taken while a PREVIOUS action is still
     # animating (someone else's tap, or our own caller's last call) yields a
@@ -185,7 +230,7 @@ cmd_tap() {
         echo "farm: geometry sanity FAILED for $role: screenshot $predims, expected $pxref — refusing to tap" >&2
         exit 2
       fi
-      crop_bands "$w/pre.jpg" "$w/pre-crop.jpg" "$top_chrome_px" \
+      mask_chrome "$w/pre.jpg" "$w/pre-crop.jpg" "$top_chrome_px" "$left_px" "$right_px" \
         || { echo "farm: sips crop failed (quiescence attempt $quiesce_attempt)" >&2; exit 3; }
       local cur_crop_md5; cur_crop_md5=$(md5 -q "$w/pre-crop.jpg")
       if [ -n "$prev_crop_md5" ] && [ "$cur_crop_md5" = "$prev_crop_md5" ]; then
@@ -219,7 +264,7 @@ cmd_tap() {
         echo "farm: geometry changed mid-verify ($predims -> $postdims) — verification untrustworthy" >&2
         exit 2
       fi
-      crop_bands "$w/post.jpg" "$w/post-crop.jpg" "$top_chrome_px" \
+      mask_chrome "$w/post.jpg" "$w/post-crop.jpg" "$top_chrome_px" "$left_px" "$right_px" \
         || { echo "farm: sips crop failed post-tap" >&2; exit 3; }
       if [ "$(md5 -q "$w/pre-crop.jpg")" != "$(md5 -q "$w/post-crop.jpg")" ]; then
         # Persistence gate — the post-tap mirror of the pre-tap quiescence
@@ -257,10 +302,10 @@ cmd_tap() {
           echo "farm: geometry changed mid-verify ($predims -> $post2dims) — verification untrustworthy" >&2
           exit 2
         fi
-        crop_bands "$w/post2.jpg" "$w/post2-crop.jpg" "$top_chrome_px" \
+        mask_chrome "$w/post2.jpg" "$w/post2-crop.jpg" "$top_chrome_px" "$left_px" "$right_px" \
           || { echo "farm: sips crop failed post-tap persistence recheck" >&2; exit 3; }
         if [ "$(md5 -q "$w/pre-crop.jpg")" != "$(md5 -q "$w/post2-crop.jpg")" ]; then
-          echo "farm: pixels changed outside the masked top-chrome band after $attempt tap(s) at ($x,$y) on $inst and persisted across two captures ~300ms apart" >&2
+          echo "farm: pixels changed outside the masked chrome after $attempt tap(s) at ($x,$y) on $inst and persisted across two captures ~300ms apart" >&2
           exit 0
         fi
       fi
@@ -282,6 +327,10 @@ cmd_tap() {
   [ -n "$pre" ] || { echo "farm: describe-ui returned nothing for $udid" >&2; exit 3; }
   local predims
   predims=$(printf '%s' "$pre" | dims) || { echo "farm: could not parse describe-ui root frame" >&2; exit 3; }
+  if [ -n "$role" ] && is_foldable "$role"; then
+    posture=$(printf '%s' "$pre" | posture_of 2>/dev/null) || posture=""
+    foldable_ref_or_die
+  fi
   if [ -n "$ref" ] && [ "$predims" != "$ref" ]; then
     echo "farm: geometry sanity FAILED for $role: root $predims, expected $ref — refusing to tap" >&2
     exit 2
@@ -302,6 +351,11 @@ cmd_tap() {
     postdims=$(printf '%s' "$post" | dims) || { echo "farm: could not parse post-tap root frame" >&2; exit 3; }
     if [ "$postdims" != "$predims" ]; then
       echo "farm: geometry changed mid-verify ($predims -> $postdims) — verification untrustworthy" >&2
+      exit 2
+    fi
+    # open ↔ tall keeps the inner panel's 669x951, so dims alone can't see it.
+    if [ -n "$posture" ] && [ "$(printf '%s' "$post" | posture_of 2>/dev/null)" != "$posture" ]; then
+      echo "farm: fold state changed mid-verify (was $posture) — verification untrustworthy" >&2
       exit 2
     fi
     printf '%s' "$post" | project > "$w/post.json"

@@ -6,7 +6,7 @@ cmd_status() {
   local ephemerals; ephemerals=$(ephemeral_instances)
   if [ "${1:-}" = "--json" ]; then
     {
-      for inst in "${STANDING[@]}"; do emit_device_json "$inst" standing; done
+      for inst in $(standing_present); do emit_device_json "$inst" standing; done
       while IFS= read -r inst; do
         if [ -n "$inst" ]; then emit_device_json "$inst" ephemeral; fi
       done <<< "$ephemerals"
@@ -15,7 +15,7 @@ cmd_status() {
   else
     echo "farm '$FARM' — baguette $ver — set: $FARM_SET"
     printf '%-12s %-10s %-22s %-38s %-10s %s\n' INSTANCE TIER NAME UDID STATE TAGS
-    for inst in "${STANDING[@]}"; do print_device_row "$inst" standing; done
+    for inst in $(standing_present); do print_device_row "$inst" standing; done
     while IFS= read -r inst; do
       if [ -n "$inst" ]; then print_device_row "$inst" ephemeral; fi
     done <<< "$ephemerals"
@@ -86,7 +86,7 @@ cmd_add() {
     k=2
     while [ -n "$(udid_for "$role-$k")" ]; do k=$((k + 1)); done
     inst="$role-$k"
-    u=$(simctl create "$(name_for "$inst")" "$(devicetype_for "$role")" "$RUNTIME")
+    u=$(simctl create "$(name_for "$inst")" "$(devicetype_for "$role")" "$(runtime_for "$role")")
     echo "created $inst → $u" >&2
     baguette boot --udid "$u" --device-set "$FARM_SET" >&2
     if [ "$json" -eq 1 ]; then
@@ -147,9 +147,24 @@ cmd_clean() {
   echo "farm '$FARM': $count ephemeral device(s) removed" >&2
 }
 
-cmd_up() {
+cmd_up() {   # [opt-in role…] — e.g. `farm up duo` also creates <farm>-duo
+  local r e extra=()
+  for r in "$@"; do
+    require_role "$r"
+    is_optional_standing "$r" \
+      || { echo "farm: '$r' is not an opt-in standing role (opt-in: ${OPTIONAL_STANDING[*]}); core roles are always brought up" >&2; exit 1; }
+    extra+=("$r")
+  done
   mkdir -p "$FARM_SET"
-  for role in "${STANDING[@]}"; do
+  # Opt-in roles already in the set are booted too; named ones are created.
+  local roles=("${STANDING[@]}")
+  for r in "${OPTIONAL_STANDING[@]}"; do
+    if [ -n "$(udid_for "$r")" ]; then roles+=("$r"); continue; fi
+    for e in ${extra[@]+"${extra[@]}"}; do
+      if [ "$e" = "$r" ]; then roles+=("$r"); fi
+    done
+  done
+  for role in "${roles[@]}"; do
     local u; u=$(ensure_created "$role")
     [ -n "$u" ] || { echo "farm: failed to create $role" >&2; exit 1; }
     if [ "$(state_for "$role")" != "Booted" ]; then
@@ -180,7 +195,7 @@ cmd_reset() {
   rm -rf "$FARM_SET/.tags"
   echo "farm set emptied" >&2
   for role in "${STANDING[@]}"; do ensure_created "$role" >/dev/null; done
-  echo "matrix recreated (not booted — run 'farm up')" >&2
+  echo "matrix recreated (not booted — run 'farm up'; opt-in roles such as duo need 'farm up duo')" >&2
 }
 
 cmd_serve() {
