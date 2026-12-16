@@ -320,6 +320,31 @@ check_contains "launch --console with no bundle id shows usage" "usage: farm lau
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" launch --fresh --console
 check_contains "launch --fresh --console with no bundle id shows usage" "usage: farm launch"
 
+# fold / posture / up <opt-in> argument handling (no simulators)
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" fold duo
+check_contains "fold with no state shows usage" "usage: farm fold"
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" fold duo sideways
+check_contains "fold rejects an unknown state" "must be closed, open or tall"
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" fold iphone open
+check_contains "fold refuses a non-foldable role" "not a foldable role"
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" fold duo open --timeout soon
+check_contains "fold --timeout must be whole seconds" "whole seconds"
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" fold duo open
+check_contains "fold on a missing duo reaches device resolution" "not created in farm"
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" posture small
+check_contains "posture refuses a non-foldable role" "not a foldable role"
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" posture
+check_contains "posture with no target shows usage" "usage: farm posture"
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" up iphone
+check_contains "up refuses a core role as an opt-in" "not an opt-in standing role"
+[ "$rc" -ne 0 ] || { echo "FAIL: up iphone exited 0"; fails=$((fails + 1)); }
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" up nosuchrole
+check_contains "up refuses an unknown role" "unknown role"
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" status --json
+check_contains "status lists no duo until one is created" "\"farm\""
+[ "$(printf '%s' "$out" | jq -c '[.devices[].instance]' 2>/dev/null)" = '["iphone","ipad","small"]' ] \
+  || { echo "FAIL: status listed an uncreated opt-in role — $out"; fails=$((fails + 1)); }
+
 # cleanup: simctl list may have materialized an empty set dir for the scratch farm
 rm -rf "$HOME/Library/Developer/Farms/$SCRATCH_FARM"
 

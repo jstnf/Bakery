@@ -98,6 +98,13 @@ cmd_record() {
   require_instance "$inst"
   local role; role=$(role_of "$inst")
   local u; u=$(resolve_or_die "$inst")
+  # Resolved before the recorder starts: on a foldable it costs a describe-ui
+  # read and can refuse, and neither belongs inside the recorded window.
+  local ptref=""
+  if [ -n "$tapxy" ]; then
+    ptref=$(tap_space_for "$role" "$u") \
+      || { echo "farm: $inst reports no fold state the farm knows — run 'farm fold $inst <state>' first" >&2; exit 2; }
+  fi
 
   mkdir -p "$outdir"
   local mov="$outdir/out.mov"
@@ -147,7 +154,6 @@ cmd_record() {
   local tap_offset=0
   if [ -n "$tapxy" ]; then
     local x="${tapxy%,*}" y="${tapxy#*,}"
-    local ptref; ptref=$(reference_points_for "$role")
     local t1; t1=$(now_s)
     baguette tap --udid "$u" --device-set "$FARM_SET" --x "$x" --y "$y" \
       --width "${ptref%x*}" --height "${ptref#*x}" >/dev/null 2>&1 \

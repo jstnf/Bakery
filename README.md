@@ -8,7 +8,9 @@ Simulator-farm tooling for agent-driven iOS/iPadOS validation.
 ## Usage
 
 1. `bin/farm up` — creates/boots the three headless devices (idempotent);
-   `bin/farm status --json` for UDIDs.
+   `bin/farm status --json` for UDIDs. `bin/farm up duo` also creates an
+   iPhone Duo (iOS 27.2) driven with `bin/farm fold duo closed|open|tall`;
+   it needs baguette >= 0.6.
 2. Build once for the simulator, then `bin/farm install <path/to/.app>` and
    `bin/farm launch <bundle-id>` (all roles, or name roles to narrow).
 3. Authenticated state is copied, never re-created: `bin/farm clone <role>`
@@ -28,5 +30,8 @@ Findings that govern the skill's claims (rotation, recording, parallel drive):
 `docs/findings/2026-08-02-headless-smoke.md`. Measured latency, `simctl
 clone` behavior, and two corrections to earlier field reports:
 `docs/findings/2026-08-24-farm-latency-and-clone.md`.
+
+The iPhone Duo role, baguette 0.6.0's foldable support, and the upgrade from
+0.1.85: `docs/findings/2026-12-16-baguette-060-and-duo.md`.
 
 Design: `docs/superpowers/specs/2026-08-02-simulator-farm-design.md`.

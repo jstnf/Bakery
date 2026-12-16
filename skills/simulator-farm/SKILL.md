@@ -11,7 +11,8 @@ set at `~/Library/Developer/Farms/<name>`. `FARM=<name>` selects the farm
 Every farm has a standing trio — `iphone` (iPhone 17 Pro), `ipad` (iPad Pro
 13" M5), `small` (iPhone 16e), all iOS 26.5 — plus optional ephemeral burst
 devices (`bakery-iphone-2`, …) created with `farm add` for parallel passes
-and deleted afterward. Admin is one Bash call via
+and deleted afterward. An opt-in standing `duo` (iPhone Duo foldable, iOS
+27.2) exists only where someone ran `farm up duo` — see `## iPhone Duo`. Admin is one Bash call via
 `/Users/justin/dev/ios/Bakery/bin/farm`; agents spend tokens driving and
 reading screens, not on device management.
 
@@ -19,7 +20,11 @@ reading screens, not on device management.
 
 - **Do not rotate.** Post-rotation observation is untrustworthy on this build;
   a rotation-dependent check can only be COULD-NOT-TEST. Full signature in
-  `## Rotation` below. Design the check around rotation from the start.
+  `## Rotation` below. Design the check around rotation from the start. (The
+  one exception: `farm fold duo tall`, which is verified — see `## iPhone Duo`.)
+- **iOS 27 behaviour needs a 27.x device.** The trio is iOS 26.5; the only
+  27.x device the farm makes is `duo`. A check about iOS 27 interaction
+  behaviour that ran on the trio did not test iOS 27.
 - **`xcodebuild` cannot target farm-set devices.** They never appear in
   `-showdestinations`. Unit tests run on a DEFAULT-set simulator; farm devices
   install and launch prebuilt products only. Agents keep trying this.
@@ -314,6 +319,45 @@ NOT need to be serialized behind tap-driving agents. Beyond that shape —
 more than one simultaneous recording, or heavier gesture mixes under a
 recording — is still unverified.
 
+## iPhone Duo — the `duo` role (foldable, iOS 27.2)
+
+Needs baguette >= 0.6 (`baguette --version`). Under an older baguette,
+`farm posture duo` reports `"posture":"none"` and every `farm tap duo …`
+refuses with exit 2 rather than tapping blind.
+
+- **Create it on purpose:** `farm up duo` creates and boots `<farm>-duo`
+  (standing tier: `farm clean` never sweeps it, `farm rm` needs
+  `--standing`). A plain `farm up` boots an existing duo but never creates
+  one. `farm add duo` makes ephemeral `duo-2`, … under the usual cleanup
+  contract. It boots **folded**.
+- **Three fold states**, set with `farm fold duo closed|open|tall` (waits
+  until describe-ui reports the state, then prints the posture JSON; ~5 s),
+  read with `farm posture duo`:
+
+  | state | lit panel | UI | tap space (pt) | screenshot (px) | chrome mask |
+  |---|---|---|---|---|---|
+  | `closed` | outer | portrait | 466x678 | 1398x2034 | right 84pt column |
+  | `open` | inner | landscape-left (natural posture) | 669x951 | 2007x2853 | top 84pt + left 60pt |
+  | `tall` | inner | portrait (held tall) | 669x951 | 2007x2853 | top 82pt |
+
+- **Coordinates are the lit panel's own portrait grid** — describe-ui
+  child frames, `baguette screenshot` pixels ÷ 3, and tap space all agree.
+  In `open` the app window is 951x669 landscape drawn SIDEWAYS in that grid,
+  and the screenshot is the raw panel buffer, also sideways (`simctl io …
+  screenshot --display=3` returns it upright instead). Take tap points from
+  describe-ui child frames; do not use the root `.frame` (it reads
+  `951x669@0,282` when unfolded) — the gate uses `.screen` for this reason.
+- **Folded, the status bar and the back chevron are a column on the right
+  edge**, not a top band; there is no top nav bar. The screenshot-verify
+  mask follows this, so `--verify screenshot`'s 44pt leading-edge refusal
+  also moves: in `open` it refuses y >= 907 (the UI's leading edge is the
+  buffer's bottom).
+- **Do not drive `baguette orientation` on the duo yourself.** Unfolded, its
+  names are one step off the UI's (`portrait` → landscape-left UI,
+  `landscape-right` → upright UI). `farm fold` already does the right thing.
+- `farm record` uses `simctl io recordVideo` and has not been verified on the
+  duo: check which panel the movie shows before relying on it.
+
 ## Rotation — DO NOT trust automated observation after rotating
 
 `baguette orientation --udid $U --device-set … <portrait|landscape-left|landscape-right|portrait-upside-down>`
@@ -433,7 +477,7 @@ separate CLI invocations add startup jitter that smears timing.
 file — set it per invocation or export it for the session.
 
 ```
-up | status [--json] | farms | udid <target> |
+up [duo] | status [--json] | farms | udid <target> |
 add <role> [N] [--json] | rm <instance…> | rm --standing <instance> |
 tag <target> [k=v…] [--rm <key>] |
 clone <src> [--as <inst>] [--to <farm>] [--no-boot] |
@@ -443,6 +487,7 @@ terminate <bundle-id> [tgt…] |
 tap <target> <x> <y> [--verify a11y|screenshot|none] [--retries N] [--duration s] |
 wait <target> --a11y-id <id> [--timeout s] [--interval s] |
 record <target> -o <dir> [--for s] [--tap x,y] [--frames ms,…] |
+fold <target> closed|open|tall [--timeout s] | posture <target> |
 ui <target> [--appearance light|dark] [--content-size s] [--reduce-motion on|off] [--increase-contrast on|off] |
 reset-ui <target> [--terminate <bundle-id>] |
 serve [--detach|--stop] | down [--clean] | reset
