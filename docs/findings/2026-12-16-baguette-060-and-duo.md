@@ -96,8 +96,9 @@ back to `.frame` for older baguette. Tests: `lib-smoke` (26),
 - `duotouch`: **no longer needed.** baguette routes taps, swipes and typing
   to the lit panel, so the outer display needs no digitizer target.
 
-Both stop being needed only once Homebrew is on ≥ 0.6. Until then, a Duo
-under 0.1.85 refuses farm taps rather than misrouting them.
+Homebrew was upgraded to 0.6.0 machine-wide on 2026-12-16, after this
+verification, with the owner's go-ahead. Under any baguette < 0.6, a Duo
+refuses farm taps rather than misrouting them.
 
 ## Not verified
 
