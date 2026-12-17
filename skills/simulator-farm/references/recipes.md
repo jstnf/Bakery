@@ -180,6 +180,15 @@ fields carrying the device's logical size, e.g.
 without them are rejected. Pace inter-event timing by pacing stdin (sleep
 between printf lines inside one piped block).
 
+**`baguette input` drops touches sent right after it starts (0.6.0):** events
+written in the first moments of a session are acked `{"ok":true}` and never
+reach the device. Measured on a farm iPhone and a default-set one: a flick
+whose `touch1-down` went out 0, 0.1 or 0.25 s after start did nothing; at
+0.5 s and later it scrolled. Put `sleep 1` first inside the piped block,
+before the first event. 0.1.85 needed no pause. Also take `width`/`height`
+from describe-ui's `.screen` (or root `.frame`), never from the largest
+number in the tree: 0.6.0 adds `.screen.target.pixelSize` in pixels.
+
 ## Choosing verification fixtures
 
 **Pick fixtures by PROPERTY at run time, never by hardcoded ID.** Live data

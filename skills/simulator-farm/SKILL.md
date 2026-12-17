@@ -437,7 +437,10 @@ For frame extraction and animated-vs-snapped reading, use the
 inspecting-ios-simulator-animations skill — coarse strips cannot distinguish
 a snap from a smooth move; sample finer.
 For timed gesture sequences use `baguette input` (newline-delimited JSON) —
-separate CLI invocations add startup jitter that smears timing.
+separate CLI invocations add startup jitter that smears timing. Start the
+stream with `sleep 1` before the first event: baguette 0.6.0 acks but drops
+touches sent in roughly the first half second of an `input` session (see
+`references/recipes.md`).
 
 ## Machine-wide state (the set boundary does NOT cover these)
 
