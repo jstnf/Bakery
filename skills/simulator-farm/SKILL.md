@@ -26,14 +26,14 @@ reading screens, not on device management.
   began (60 s after a stock one; 5 s and 20 s after a shutdown). A command that
   waits says who has the turn. Boot through `farm` only: a plain `simctl boot`
   or `baguette boot` goes around the queue; for a simulator outside a farm use
-  `farm locked boot -- <command…>`. Waiting for a low load average by yourself
+  `farm locked boot -- baguette boot --udid <udid>`. Waiting for a low load average by yourself
   does not replace it: three sessions that each did so booted within seconds of
   one another when it dropped. Keep at most two stock simulators booted per
   session, and shut down what a check no longer needs.
-- **iAniList's `tools/snap` may boot for you.** Where it still calls `farm up`
-  (given a role, and at the start of every `pass`), it creates and boots the
-  farm's whole standing set. Boot the devices you want yourself, then give it
-  `SNAP_UDID` with `SNAP_LABEL`; for a `pass`, have every device booted first.
+- **iAniList's `tools/snap` boots nothing.** It needs `FARM`, and stops when a
+  device it was asked for is not booted, printing the `farm boot` command for
+  it. Boot the devices yourself before a capture, and all of them before a
+  `pass`.
 - **Boot what the check needs, not the whole farm.** `farm boot iphone` creates
   the device if it is missing and boots only that one; `farm up` boots the
   trio, which takes over a minute under the queue. If your tool call times out
@@ -125,7 +125,14 @@ simslim, is `bin/farm-slim-labels.tsv`). The Share sheet, Game Center's daemon
   slim through `farm` and stock through a plain `simctl boot`.
 - For a simulator outside a farm, before EVERY boot:
   `/Users/justin/dev/ios/Bakery/bin/farm-slim on <udid>`, then
-  `farm locked boot -- xcrun simctl boot <udid>`.
+  `farm locked boot -- baguette boot --udid <udid>`. Not `simctl boot`:
+  Xcode 27's Device Hub can take the input of a simulator it starts, which then
+  ignores baguette's touches and key presses while baguette answers
+  `{"ok":true}`; `tap --label` still works. It does not happen every time. Seen
+  on Xcode 27.2 with baguette 0.6.0: three of three iPhone 17 Pros (two on iOS
+  26.5, one on 27.2) took nothing, an iPad Pro 13-inch on 26.5 took everything,
+  all four slim. On one already booted run `baguette heal --udid <udid>`, which
+  restarts the home screen, so launch the app again after it.
 - If a check fails only on a slim device, repeat it with `FARM_STOCK=1` before
   you blame the app.
 
