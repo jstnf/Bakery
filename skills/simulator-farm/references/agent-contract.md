@@ -29,7 +29,7 @@ You are validating {WHAT} on one simulator.
   `farm clean` (another agent may be bursting in the same farm).
 - `farm rm --standing` and `farm clone` are ORCHESTRATOR-ONLY. Do not run
   either. `farm rm --standing` destroys a standing device outright, and
-  `farm clone` shuts its source down for ~3s — either can hit a device
+  `farm clone` shuts its source down for some seconds — either can hit a device
   another agent is mid-check on. If your device lacks a session you need
   (see the Tags line above), report that; do not try to fix it yourself.
 - Any check that destroys app auth or state (sign-out, reset, reinstall)

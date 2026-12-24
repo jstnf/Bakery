@@ -11,7 +11,7 @@ record_lockfile() { echo "$FARM_SET/.record.$1.pid"; }   # $1 = udid
 # now_s() lives in lib/common.sh (shared with lib/wait.sh) — see it there.
 
 # EXIT-trap cleanup for cmd_record. Uses script-global (NOT local) state —
-# same pattern as lib/state.sh's clone_cleanup/_CLONE_LOCK — so it works
+# same pattern as lib/state.sh's clone_cleanup/_CLONE_SRC_STATE — so it works
 # correctly however cmd_record's process ends: normal completion, an
 # explicit `exit N`, or set -e aborting mid-function on an unguarded failure
 # (e.g. `sleep "$secs"` on bad input, or a failing command substitution like

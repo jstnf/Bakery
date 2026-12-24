@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""A stand-in for `xcrun simctl --set <set> …` with no simulator behind it. A set's
+devices live in <set>/fake.json; each command that changes one is written to $FAKE_LOG."""
+import fcntl, json, os, sys, time, uuid
+
+args = sys.argv[1:]
+assert args[:2] == ["simctl", "--set"], args
+folder, verb, rest = args[2], args[3], args[4:]
+
+
+def log(text):
+    with open(os.environ["FAKE_LOG"], "a") as f:
+        f.write(f"{time.time():.2f} {text}\n")
+
+
+def devices(folder, change=None):
+    os.makedirs(folder, exist_ok=True)
+    with open(f"{folder}/fake.json", "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        found = json.loads(f.read() or "{}")
+        if change:
+            change(found)
+            f.seek(0); f.truncate(); f.write(json.dumps(found))
+        return found
+
+
+def add(folder, name):
+    udid = str(uuid.uuid4()).upper()
+    devices(folder, lambda d: d.update({udid: {"udid": udid, "name": name, "state": "Shutdown"}}))
+    print(udid)
+    return udid
+
+
+if verb == "list":
+    print(json.dumps({"devices": {"runtime": list(devices(folder).values())}}))
+elif verb == "create":
+    log(f"create {rest[0]}"); add(folder, rest[0])
+elif verb == "clone":
+    log(f"clone {rest[1]}"); add(rest[2] if len(rest) > 2 else folder, rest[1])
+elif verb == "boot":      # reached through tests/fakes/baguette
+    name = devices(folder)[rest[0]]["name"]
+    log(f"boot-start {name}")
+    time.sleep(float(os.environ.get("FAKE_BOOT_SECONDS", "0")))
+    devices(folder, lambda d: d[rest[0]].update(state="Booted"))
+    log(f"boot-end {name}")
+elif verb == "shutdown":
+    log(f"shutdown {devices(folder)[rest[0]]['name']}")
+    devices(folder, lambda d: d[rest[0]].update(state="Shutdown"))
+elif verb == "delete":
+    devices(folder, lambda d: d.clear() if rest[0] == "all" else d.pop(rest[0]))

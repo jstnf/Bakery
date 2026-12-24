@@ -4,8 +4,7 @@
 # in each (a11y and screenshot modes). Needs baguette >= 0.6.
 #
 # Runs in its own farm (default duosmoke) and creates ONLY the duo there
-# (`farm up duo` also brings up the core trio — this test skips that and
-# creates the device the way `farm up duo` does, so it costs one simulator).
+# (`farm boot duo`, because `farm up duo` also brings up the core trio).
 # Pass KEEP=1 to leave the farm for inspection.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,7 +16,7 @@ check() { if [ "$2" -eq 0 ]; then echo "ok: $1"; else echo "FAIL: $1"; fails=$((
 
 cleanup() {
   [ "${KEEP:-0}" = 1 ] && { echo "kept farm $FARM"; return; }
-  xcrun simctl --set "$SET" shutdown all >/dev/null 2>&1
+  "$FARM_BIN" down >/dev/null 2>&1
   xcrun simctl --set "$SET" delete all >/dev/null 2>&1
   rm -rf "$SET"
 }
@@ -25,10 +24,7 @@ trap cleanup EXIT
 
 case "$(baguette --version)" in 0.[0-5].*) echo "SKIP: baguette $(baguette --version) has no hinge (needs >= 0.6)"; exit 0 ;; esac
 
-mkdir -p "$SET"
-( . "$REPO/lib/common.sh"; ensure_created duo >/dev/null ) || { echo "FAIL: create duo"; exit 1; }
-U=$("$FARM_BIN" udid duo)
-baguette boot --udid "$U" --device-set "$SET" >/dev/null 2>&1
+U=$("$FARM_BIN" boot duo 2>/dev/null) || { echo "FAIL: create and boot duo"; exit 1; }
 
 # Cold boot: Booted is reported well before SpringBoard renders.
 for _ in $(seq 1 60); do

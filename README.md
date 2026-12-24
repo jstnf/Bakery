@@ -3,12 +3,17 @@
 Simulator-farm tooling for agent-driven iOS/iPadOS validation.
 
 - `bin/farm` — admin CLI (dedicated CoreSimulator device set; headless boots via baguette).
+- `bin/farm-slim` — switches a simulator's unneeded background services off, by
+  UDID, in a farm or out of one. Its list, `bin/farm-slim-labels.tsv`, is the
+  default profile of [simslim](https://github.com/MobAI-App/simslim) (MIT);
+  simslim itself is not used.
 - `skills/simulator-farm/` — the skill agents load to drive and validate on the farm.
 
 ## Usage
 
 1. `bin/farm up` — creates/boots the three headless devices (idempotent);
-   `bin/farm status --json` for UDIDs. `bin/farm up duo` also creates an
+   `bin/farm status --json` for UDIDs. `bin/farm boot <target…>` boots only
+   the named ones. `bin/farm up duo` also creates an
    iPhone Duo (iOS 27.2) driven with `bin/farm fold duo closed|open|tall`;
    it needs baguette >= 0.6.
 2. Build once for the simulator, then `bin/farm install <path/to/.app>` and
@@ -20,6 +25,23 @@ Simulator-farm tooling for agent-driven iOS/iPadOS validation.
 4. Dispatch one agent per device, building each prompt from
    `skills/simulator-farm/references/agent-contract.md` — fill every
    placeholder, trim nothing.
+
+Devices are slim by default: about a third of a stock simulator's processes and
+memory. `FARM_STOCK=1` on the command that creates or clones one makes it
+stock, `bin/farm slim on|off <target>` changes one from its next boot, and
+`bin/farm slim status` reads a booted one back.
+
+One boot, shutdown, create or clone runs at a time on the whole Mac, whatever
+the farm, with a gap after each boot and shutdown (`lib/turn.sh`). A tool that
+boots simulators of its own joins the same queue:
+
+```bash
+bin/farm-slim on <udid>          # before every boot
+bin/farm locked boot -- xcrun simctl boot <udid>
+```
+
+Tests: `tests/slim-smoke.sh`, `tests/turn-smoke.sh`, `tests/lib-smoke.sh` and
+`tests/farm-args-smoke.sh` create no simulators; most of the others do.
 
 Watch it live: `bin/farm serve` → http://localhost:8421/farm.
 

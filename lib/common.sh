@@ -293,31 +293,44 @@ udid_in_set() {   # $1 = device set path, $2 = full device name → udid or empt
     | jq -r --arg n "$2" '[.devices[][] | select(.name == $n) | .udid] | first // empty' || true
 }
 
+create_in_turn() {   # $1 = instance → echoes udid; the caller has the turn
+  local u role; role=$(role_of "$1")
+  u=$(bounded xcrun simctl --set "$FARM_SET" create "$(name_for "$1")" "$(devicetype_for "$role")" "$(runtime_for "$role")") \
+    || return 1
+  slim_new_device "$FARM_SET" "$u"
+  echo "created $1 → $u" >&2
+  echo "$u"
+}
+
 ensure_created() {   # $1 = role → echoes udid
   local u; u=$(udid_for "$1")
   if [ -z "$u" ]; then
-    u=$(simctl create "$(name_for "$1")" "$(devicetype_for "$1")" "$(runtime_for "$1")")
-    echo "created $1 → $u" >&2
+    turn_take "creating $(name_for "$1")"
+    u=$(udid_for "$1")   # another session may have made it while this one waited
+    if [ -z "$u" ]; then u=$(create_in_turn "$1") || true; fi
+    turn_give
   fi
   echo "$u"
 }
 
 emit_device_json() {   # $1 = instance, $2 = tier
-  local u; u=$(udid_for "$1")
+  local u s; u=$(udid_for "$1"); s=$(state_for "$1")
   jq -nc --arg inst "$1" --arg tier "$2" --arg role "$(role_of "$1")" \
     --arg name "$(name_for "$1")" --arg udid "$u" \
-    --arg state "$(state_for "$1")" \
+    --arg state "$s" --arg slim "$(slim_shown "$FARM_SET" "$u" "$s")" \
     --argjson tags "$(tags_read "$u")" \
     '{instance:$inst, role:$role, tier:$tier, name:$name,
       udid:(if $udid=="" then null else $udid end),
       state:(if $state=="" then "missing" else $state end),
+      slim:(if $slim=="" then null else $slim end),
       tags:$tags}'
 }
 
 print_device_row() {   # $1 = instance, $2 = tier
-  local u s; u=$(udid_for "$1"); s=$(state_for "$1")
-  printf '%-12s %-10s %-22s %-38s %-10s %s\n' \
-    "$1" "$2" "$(name_for "$1")" "${u:-—}" "${s:-missing}" "$(tags_flat "$u")"
+  local u s slim; u=$(udid_for "$1"); s=$(state_for "$1")
+  slim=$(slim_shown "$FARM_SET" "$u" "$s")
+  printf '%-12s %-10s %-22s %-38s %-10s %-8s %s\n' \
+    "$1" "$2" "$(name_for "$1")" "${u:-—}" "${s:-missing}" "${slim:-—}" "$(tags_flat "$u")"
 }
 
 ephemeral_instances() {   # every non-standing device in the set, as instances

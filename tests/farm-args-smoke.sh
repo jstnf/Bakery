@@ -107,6 +107,29 @@ run env FARM="$SCRATCH_FARM" "$FARM_BIN" status --json
 check_rc "status --json exits 0" 0
 check_contains "status --json names the farm" "\"farm\":\"$SCRATCH_FARM\""
 
+# --- boot, slim and locked: argument handling ---
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" boot
+check_contains "boot with no target shows usage" "usage: farm boot"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" boot iphone-7
+check_contains "boot of a missing ephemeral refused" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" slim sideways iphone
+check_contains "slim with an unknown verb shows usage" "usage: farm slim"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" slim on
+check_contains "slim on with no target shows usage" "usage: farm slim"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" slim off iphone
+check_contains "slim off on a missing device refused" "not created in farm"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" locked erase -- true
+check_contains "locked with an unknown operation shows usage" "usage: farm locked"
+
+run env FARM="$SCRATCH_FARM" "$FARM_BIN" locked boot true
+check_contains "locked without -- shows usage" "usage: farm locked"
+
 # --- Task 2 checks: tag argument handling ---
 
 run env FARM="$SCRATCH_FARM" "$FARM_BIN" tag iphone-2

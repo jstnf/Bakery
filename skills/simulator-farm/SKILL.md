@@ -18,6 +18,27 @@ reading screens, not on device management.
 
 ## Hard rules — read these before planning anything
 
+- **Boots are the Mac's scarce thing, and they are shared.** A stock boot uses
+  4 to 12 cores for a minute, and four sessions each booting one device at a
+  time in farms of their own once took the load average to 996. So `farm`
+  boots, shuts down, creates and clones one device at a time on the whole Mac,
+  whichever farm asks, and the next one waits until 30 s after a slim boot
+  began (60 s after a stock one; 5 s and 20 s after a shutdown). A command that
+  waits says who has the turn. Boot through `farm` only: a plain `simctl boot`
+  or `baguette boot` goes around the queue; for a simulator outside a farm use
+  `farm locked boot -- <command…>`. The queue spaces boots and does not look at
+  the load, so read `uptime` first when builds are running, keep at most two
+  stock simulators booted per session, and shut down what a check no longer
+  needs.
+- **Boot what the check needs, not the whole farm.** `farm boot iphone` creates
+  the device if it is missing and boots only that one; `farm up` boots the
+  trio, which takes over a minute under the queue. If your tool call times out
+  on the way, run the same command again: it goes on from what is booted.
+- **Devices are slim unless you ask for stock.** Every device `farm` creates or
+  clones starts without 173 background services: a third of the processes and
+  memory, and the same results in every use measured. Put `FARM_STOCK=1` on
+  the `up`, `boot`, `add` or `clone` that makes a device to get a stock one.
+  See `## Slim devices`.
 - **Do not rotate.** Post-rotation observation is untrustworthy on this build;
   a rotation-dependent check can only be COULD-NOT-TEST. Full signature in
   `## Rotation` below. Design the check around rotation from the start. (The
@@ -58,7 +79,9 @@ reading screens, not on device management.
 
 ## Session flow
 
-1. `farm up` — idempotent; creates/boots whatever is missing. `farm status --json` for UDIDs.
+1. `farm boot <role…>` for the devices the pass needs, or `farm up` for the
+   whole trio — both idempotent; they create and boot whatever is missing.
+   `farm status --json` for UDIDs.
 2. Build ONCE with an absolute `cd` (one simulator build serves all idioms):
    `cd <project> && xcodebuild build -scheme <S> -destination 'generic/platform=iOS Simulator' -derivedDataPath <scratch>/dd 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"`
 3. `farm install <path/to/.app>` then `farm launch <bundle-id>`.
@@ -77,6 +100,31 @@ reading screens, not on device management.
 6. Review evidence (below), then optionally `farm down`. The human can watch
    everything live: `farm serve` → http://localhost:8421/farm.
 
+## Slim devices
+
+A slim simulator never starts 173 services an app under test does not need
+(Siri, iCloud sync, health, telemetry and the like; the list, taken from
+simslim, is `bin/farm-slim-labels.tsv`). The Share sheet, Game Center's daemon
+(XCUITest launches wait ten seconds without it) and the Keychain work.
+
+- `farm status` has a SLIM column (`slim` in the JSON): `slim`, `stock`,
+  `partial` (some of the list), or `pending` (set slim, and the next boot by
+  `farm` makes it so). It is read from the file on the Mac.
+- `farm slim status [target…]` asks a booted device itself how many services
+  are off, and counts its processes: about 60 to 80 slim, over 200 stock.
+  `farm` makes the same check after every slim boot and warns when a runtime
+  ignored the setting.
+- `farm slim on|off <target>` changes a device from its next boot. Devices
+  `farm` did not slim when it made them stay stock until someone says `on`.
+- The setting lives in `/private/var/tmp`, keyed by UDID, and is lost when the
+  Mac restarts. `farm` writes it again before each boot, so a farm device boots
+  slim through `farm` and stock through a plain `simctl boot`.
+- For a simulator outside a farm, before EVERY boot:
+  `/Users/justin/dev/ios/Bakery/bin/farm-slim on <udid>`, then
+  `farm locked boot -- xcrun simctl boot <udid>`.
+- If a check fails only on a slim device, repeat it with `FARM_STOCK=1` before
+  you blame the app.
+
 ## Device state: clones, tags, and what agents may destroy
 
 A farm boots pristine: no session, no onboarding completed. Some apps gate
@@ -94,7 +142,7 @@ reproducible:
   copy-on-write; see `docs/findings/2026-08-24-farm-latency-and-clone.md`).
   It works across farms (`--to <farm>`), which is how one farm's authed
   template seeds another's. The source must be Shutdown to clone (the
-  command shuts it down for you and reboots it after — expect a brief blip
+  command shuts it down for you and boots it again at once — expect a brief blip
   if a human is watching that device in `farm serve`). `farm clone` never
   deletes anything; a destination instance that already exists is a hard
   error naming the `farm rm` (or `farm rm --standing`) to free it first. A
@@ -480,7 +528,9 @@ touches sent in roughly the first half second of an `input` session (see
 file — set it per invocation or export it for the session.
 
 ```
-up [duo] | status [--json] | farms | udid <target> |
+up [duo] | boot <target…> | status [--json] | farms | udid <target> |
+slim on|off <target> | slim status [target…] [--json] |
+locked <boot|shutdown|create> -- <command…> |
 add <role> [N] [--json] | rm <instance…> | rm --standing <instance> |
 tag <target> [k=v…] [--rm <key>] |
 clone <src> [--as <inst>] [--to <farm>] [--no-boot] |
