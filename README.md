@@ -37,8 +37,13 @@ boots simulators of its own joins the same queue:
 
 ```bash
 bin/farm-slim on <udid>          # before every boot
-bin/farm locked boot -- xcrun simctl boot <udid>
+bin/farm locked boot -- baguette boot --udid <udid>
 ```
+
+Not `simctl boot`: Xcode 27's Device Hub can take the input of a simulator it
+starts, which then ignores baguette's touches and key presses. `baguette boot`
+takes the input back; `baguette heal --udid <udid>` does it on one already
+booted, and restarts its home screen.
 
 Tests: `tests/slim-smoke.sh`, `tests/turn-smoke.sh`, `tests/lib-smoke.sh` and
 `tests/farm-args-smoke.sh` create no simulators; most of the others do.
