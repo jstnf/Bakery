@@ -16,8 +16,9 @@ TURN_LOCK="$FARMS_ROOT/.turn.lock"       # what is locked; never deleted
 TURN_HOLDER="$FARMS_ROOT/.turn.holder"   # who holds it, for the waiting message
 TURN_NEXT="$FARMS_ROOT/.turn.next"       # epoch second before which nothing starts
 
-# Seconds. Gaps of 33 (slim) and 64 (stock) between boots kept the load average
-# under 17 on an 18-core Mac, as did 20 between stock shutdowns.
+# Seconds. Measured on an 18-core Mac: boots 33 s (slim) and 64 s (stock) apart
+# kept the load average under 17, stock shutdowns 20 s apart under 34, and slim
+# shutdowns hardly showed.
 SLIM_BOOT_GAP="${FARM_SLIM_BOOT_GAP:-30}"
 STOCK_BOOT_GAP="${FARM_STOCK_BOOT_GAP:-60}"
 SLIM_SHUTDOWN_GAP="${FARM_SLIM_SHUTDOWN_GAP:-5}"

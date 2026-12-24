@@ -94,7 +94,7 @@ FARM=glass farm tag iphone-2 owner=task9
 FARM=glass farm rm iphone-2
 ```
 
-The clone shuts the source down for ~3s and re-boots it — expect a brief blip
+The clone shuts a booted source down for some seconds and re-boots it — expect a brief blip
 if a human is watching that device in `farm serve`.
 
 **Restoring an auth-dead standing device from another farm's template:**
