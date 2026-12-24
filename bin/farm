@@ -18,7 +18,7 @@ done
 FARM_ROOT=$(cd -P "$(dirname "$_src")/.." && pwd)
 unset _src _dir
 
-for _m in common lifecycle app state ui capture tap wait fold; do
+for _m in common turn slim lifecycle app state ui capture tap wait fold; do
   [ -f "$FARM_ROOT/lib/$_m.sh" ] && . "$FARM_ROOT/lib/$_m.sh"
 done
 unset _m
@@ -26,10 +26,22 @@ unset _m
 usage() {
   cat >&2 <<'EOF'
 usage: FARM=<name> farm <command>          (farm name defaults to 'bakery')
+  Devices farm creates or clones are slim (173 background services off);
+  FARM_STOCK=1 on that command makes them stock.
   up [duo]                        create missing standing devices, boot all (headless, idempotent);
                                   naming an opt-in role (duo: iPhone Duo, iOS 27.2) creates it too,
                                   and one that already exists is always booted
-  status [--json]                 per-device role/tier/name/udid/state; --json for agents
+  boot <target…>                  boot only the named devices; a missing standing one is
+                                  created first; prints their UDIDs
+  status [--json]                 per-device role/tier/name/udid/state/slim; --json for agents
+                                  slim: slim | partial | stock | pending (set slim, and the
+                                  next boot by farm makes it so)
+  slim on|off <target>            background services off, or all on, from the next boot
+  slim status [target…] [--json]  read a booted device back: services off, process count
+  locked <boot|shutdown|create> -- <command…>
+                                  run a command of your own in the queue farm's boots,
+                                  shutdowns, creates and clones take turns in (one at a
+                                  time on this Mac, whatever the farm)
   farms                           list farms under ~/Library/Developer/Farms
   udid <target>                   print one UDID (target: role | instance | full name)
   add <role> [N] [--json]         create + boot N ephemeral devices (default 1); names get -2, -3, …
@@ -125,7 +137,10 @@ EOF
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   up)        cmd_up "$@" ;;
+  boot)      cmd_boot "$@" ;;
   status)    cmd_status "$@" ;;
+  slim)      cmd_slim "$@" ;;
+  locked)    cmd_locked "$@" ;;
   udid)      cmd_udid "$@" ;;
   farms)     cmd_farms ;;
   add)       cmd_add "$@" ;;

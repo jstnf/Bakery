@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""farm-slim: switch a simulator's unneeded background services off, by UDID.
+
+usage: farm-slim on     <udid>            slim from its next boot
+       farm-slim off    <udid>            stock from its next boot
+       farm-slim status <udid> [--json]   what is set, and what a booted one really has
+       farm-slim state  <udid>            one word from the file: slim, partial or stock
+
+It works for any simulator, in a farm or in the default device set. CoreSimulator
+keeps one launchd override file per simulator on the Mac, outside the device set:
+  /private/var/tmp/com.apple.CoreSimulator.SimDevice.<UDID>/disabled.plist
+launchd_sim reads it when the simulator boots, and an entry `<label> = true` keeps
+that service from starting. The labels are in farm-slim-labels.tsv beside this file.
+
+Call `on` before EVERY boot, not only after creating a device: the file is keyed by
+UDID, so a clone starts without one, and /private/var/tmp does not outlive a restart
+of the Mac. `on` and `off` refuse a booted simulator (exit 2), because launchd_sim
+rewrites the file while it runs. Repeating either changes nothing.
+"""
+import json, os, plistlib, re, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+LABELS = os.path.join(HERE, "farm-slim-labels.tsv")
+ROOT = os.environ.get("FARM_SLIM_ROOT", "/private/var/tmp")   # tests point this elsewhere
+UDID = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
+
+
+def fail(message, code=1):
+    print(f"farm-slim: {message}", file=sys.stderr)
+    sys.exit(code)
+
+
+def labels():
+    with open(LABELS) as f:
+        return [line.split("\t")[0].strip() for line in f if line.strip() and not line.startswith("#")]
+
+
+def override_file(udid):
+    return f"{ROOT}/com.apple.CoreSimulator.SimDevice.{udid}/disabled.plist"
+
+
+def load(udid):
+    path = override_file(udid)
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "rb") as f:
+            return plistlib.load(f)
+    except Exception as error:
+        fail(f"cannot read {path}: {error}")
+
+
+def save(udid, entries):
+    path = override_file(udid)
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=folder, prefix="disabled.plist.")
+    with os.fdopen(fd, "wb") as f:
+        plistlib.dump(entries, f, sort_keys=False)
+    os.chmod(temporary, 0o644)
+    os.rename(temporary, path)
+
+
+def processes():
+    out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True).stdout
+    return [line.split(None, 2) for line in out.splitlines()]
+
+
+def launchd_sim(udid, rows):
+    """(pid, device set) of the booted simulator, or None. Its command line ends in
+    <device set>/<UDID>/data/var/run/launchd_bootstrap.plist."""
+    for row in rows:
+        if len(row) == 3 and "launchd_sim" in row[2].split()[0] and f"/{udid}/data/" in row[2]:
+            return row[0], row[2][row[2].index(" /") + 1:row[2].index(f"/{udid}/data/")]
+    return None
+
+
+def descendants(pid, rows):
+    children = {}
+    for row in rows:
+        if len(row) >= 2:
+            children.setdefault(row[1], []).append(row[0])
+    count, stack = 0, [pid]
+    while stack:
+        count += 1
+        stack.extend(children.get(stack.pop(), []))
+    return count
+
+
+def word(disabled, wanted):
+    return "slim" if disabled == wanted else "stock" if disabled == 0 else "partial"
+
+
+def switch(udid, slim):
+    if launchd_sim(udid, processes()):
+        fail(f"{udid} is booted, and launchd_sim rewrites the file while it runs; shut it down first", 2)
+    entries = load(udid)
+    if slim:
+        changed = [label for label in labels() if entries.get(label) is not True]
+        entries.update((label, True) for label in changed)
+    else:
+        changed = [label for label in labels() if entries.get(label) is True]
+        for label in changed:
+            del entries[label]
+    if changed:
+        save(udid, entries)
+    print(f"{udid}: {'slim' if slim else 'stock'} from its next boot ({len(changed)} entries changed)")
+
+
+def status(udid, as_json):
+    wanted = labels()
+    entries = load(udid)
+    in_file = sum(entries.get(label) is True for label in wanted)
+    rows = processes()
+    root = launchd_sim(udid, rows)
+    result = {"udid": udid, "state": word(in_file, len(wanted)), "file": word(in_file, len(wanted)),
+              "booted": bool(root), "listed": len(wanted), "disabled": in_file, "processes": None}
+    if root:
+        read = subprocess.run(["xcrun", "simctl", "--set", root[1], "spawn", udid, "launchctl", "print-disabled", "system"],
+                              capture_output=True, text=True)
+        if read.returncode != 0:
+            fail(f"cannot read {udid} back: {read.stderr.strip()}", 3)
+        off = set(re.findall(r'"([^"]+)" => (?:disabled|true)', read.stdout))
+        result["disabled"] = sum(label in off for label in wanted)
+        result["state"] = word(result["disabled"], len(wanted))
+        result["processes"] = descendants(root[0], rows)
+    if as_json:
+        print(json.dumps(result))
+        return
+    line = f"{udid}: {result['state']}, {result['disabled']} of {result['listed']} services off"
+    print(line + (f", booted, {result['processes']} processes" if root else ", shut down (from the file)"))
+    if root and result["state"] != result["file"]:
+        print(f"farm-slim: the file says {result['file']} but the running simulator is {result['state']}: "
+              "this runtime may ignore the file", file=sys.stderr)
+
+
+def main():
+    args = [a for a in sys.argv[1:] if a != "--json"]
+    if len(args) != 2 or args[0] not in ("on", "off", "status", "state"):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        sys.exit(1)
+    command, udid = args[0], args[1].upper()
+    if not UDID.fullmatch(udid):
+        fail(f"'{args[1]}' is not a simulator UDID")
+    if command == "state":
+        entries, wanted = load(udid), labels()
+        print(word(sum(entries.get(label) is True for label in wanted), len(wanted)))
+    elif command == "status":
+        status(udid, "--json" in sys.argv)
+    else:
+        switch(udid, command == "on")
+
+
+main()

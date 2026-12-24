@@ -1,0 +1,7 @@
+#!/bin/bash
+# Real processes, plus the launchd_sim of $FAKE_BOOTED_UDID and one child of it.
+/bin/ps "$@"
+if [ -n "${FAKE_BOOTED_UDID:-}" ]; then
+  echo "99999990 1 launchd_sim /fake/set/$FAKE_BOOTED_UDID/data/var/run/launchd_bootstrap.plist"
+  echo "99999991 99999990 /fake/SpringBoard"
+fi

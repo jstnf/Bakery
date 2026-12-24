@@ -43,15 +43,13 @@ cmd_tag() {
 
 # Set by cmd_clone for the EXIT trap below. The trap is what guarantees the
 # source comes back up even if the clone itself fails partway.
-_CLONE_LOCK="" _CLONE_SRC_INST="" _CLONE_SRC_UDID="" _CLONE_SRC_STATE=""
+_CLONE_SRC_NAME="" _CLONE_SRC_UDID="" _CLONE_SRC_STATE=""
 
 clone_cleanup() {
-  if [ "$_CLONE_SRC_STATE" = "Booted" ] && [ -n "$_CLONE_SRC_INST" ] \
-     && [ "$(state_for "$_CLONE_SRC_INST")" != "Booted" ]; then
-    echo "farm: restoring source $_CLONE_SRC_INST to Booted…" >&2
-    baguette boot --udid "$_CLONE_SRC_UDID" --device-set "$FARM_SET" >&2 || true
+  turn_give
+  if [ "$_CLONE_SRC_STATE" = "Booted" ]; then
+    boot_device "$FARM_SET" "$_CLONE_SRC_UDID" "$_CLONE_SRC_NAME" || true
   fi
-  [ -n "$_CLONE_LOCK" ] && rmdir "$_CLONE_LOCK" 2>/dev/null
   return 0
 }
 
@@ -85,22 +83,10 @@ cmd_clone() {
     echo "farm: warning — standing matrix not created in farm '$dst_farm' (run 'FARM=$dst_farm farm up'); is '$dst_farm' the farm you meant?" >&2
   fi
 
-  # Take the destination farm's add-lock: the free-slot scan below and
-  # `farm add` in that farm are both non-atomic and would race onto one slot.
-  _CLONE_LOCK="$dst_set/.add.lock"
-  local tries=0
-  until mkdir "$_CLONE_LOCK" 2>/dev/null; do
-    tries=$((tries + 1))
-    if [ "$tries" -ge 60 ]; then
-      echo "farm: timed out waiting for the add-lock at $_CLONE_LOCK — if no 'farm" >&2
-      echo "      add' or 'farm clone' is running in farm '$dst_farm', clear it with:" >&2
-      echo "      rmdir '$_CLONE_LOCK'" >&2
-      _CLONE_LOCK=""   # not ours; do not remove it in the trap
-      exit 3
-    fi
-    sleep 0.5
-  done
-  _CLONE_SRC_INST="$src_inst"; _CLONE_SRC_UDID="$src_udid"
+  # One turn covers the free-slot lookup, the source's shutdown, the copy and
+  # the source's boot.
+  turn_take "cloning $(name_for "$src_inst") to farm '$dst_farm'"
+  _CLONE_SRC_NAME=$(name_for "$src_inst"); _CLONE_SRC_UDID="$src_udid"
   _CLONE_SRC_STATE=$(state_for "$src_inst")
   trap clone_cleanup EXIT
 
@@ -126,19 +112,26 @@ cmd_clone() {
 
   if [ "$_CLONE_SRC_STATE" = "Booted" ]; then
     echo "farm: shutting down source $src_inst — simctl cannot clone a booted device; it will be re-booted afterward" >&2
-    simctl shutdown "$src_udid" 2>/dev/null || true
+    shutdown_in_turn "$FARM_SET" "$src_udid"
   fi
 
   local new_udid
   if [ "$dst_set" = "$FARM_SET" ]; then
-    new_udid=$(simctl clone "$src_udid" "$dst_farm-$dst_inst") \
+    new_udid=$(bounded xcrun simctl --set "$FARM_SET" clone "$src_udid" "$dst_farm-$dst_inst") \
       || { echo "farm: clone failed" >&2; exit 1; }
   else
-    # Intentionally bypasses the simctl() wrapper on the third argument: it is
-    # the DESTINATION device set, which by definition is not $FARM_SET.
-    new_udid=$(xcrun simctl --set "$FARM_SET" clone "$src_udid" "$dst_farm-$dst_inst" "$dst_set") \
+    # The third argument is the DESTINATION device set, which by definition is
+    # not $FARM_SET.
+    new_udid=$(bounded xcrun simctl --set "$FARM_SET" clone "$src_udid" "$dst_farm-$dst_inst" "$dst_set") \
       || { echo "farm: clone failed" >&2; exit 1; }
   fi
+  # The override file is keyed by UDID, so the copy has none of its own yet.
+  slim_new_device "$dst_set" "$new_udid"
+  # In the same turn, so a source someone is using is down for seconds only.
+  if [ "$_CLONE_SRC_STATE" = "Booted" ]; then
+    boot_in_turn "$FARM_SET" "$src_udid" "$_CLONE_SRC_NAME" || true
+  fi
+  turn_give
   echo "cloned $src_inst → $dst_farm-$dst_inst ($new_udid)" >&2
 
   # Tags describe the state, and the state is what we just copied.
@@ -149,7 +142,7 @@ cmd_clone() {
   fi
 
   if [ "$boot" -eq 1 ]; then
-    baguette boot --udid "$new_udid" --device-set "$dst_set" >&2
+    boot_device "$dst_set" "$new_udid" "$dst_farm-$dst_inst"
   fi
 
   jq -nc --arg inst "$dst_inst" --arg role "$role" --arg farm "$dst_farm" \

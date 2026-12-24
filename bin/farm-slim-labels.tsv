@@ -1,0 +1,202 @@
+# The background services a slim simulator does not start: label<TAB>categories.
+# bin/farm-slim reads this file. A label that a runtime does not have is harmless.
+# Left running on purpose: sharingd (the Share sheet), gamed (without it every
+# XCUITest launch waits ten seconds) and assistantd.
+#
+# The selection is the default profile of simslim 0.19.0 (profiles.go),
+# https://github.com/MobAI-App/simslim, used under its licence:
+#
+# MIT License
+#
+# Copyright (c) 2026 Interlap
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+com.apple.ClipServices.clipserviced	other
+com.apple.FamilyControlsAgent	family
+com.apple.GameController.gamecontrollerd	apps
+com.apple.MapKit.SnapshotService	apps
+com.apple.Maps.geocorrectiond	apps
+com.apple.Maps.mapspushd	apps
+com.apple.Maps.mapssyncd	apps
+com.apple.PosterBoard	widgets
+com.apple.RemoteManagementAgent	mdm
+com.apple.Safari.History	web
+com.apple.Safari.SafeBrowsing.Service	web
+com.apple.Safari.passwordbreachd	web
+com.apple.SafariBookmarksSyncAgent	web
+com.apple.ScreenTimeAgent	family
+com.apple.ScreenTimeSettingsAgent	family
+com.apple.SecureBackupDaemon	icloud
+com.apple.StatusKitAgent	other
+com.apple.TrustedPeersHelper	icloud
+com.apple.UsageTrackingAgent	family
+com.apple.WebBookmarks.webbookmarksd	web
+com.apple.accessibility.axassetsd	other
+com.apple.activityawardsd	health
+com.apple.activitysharingd	health
+com.apple.akd	icloud
+com.apple.amsaccountsd	icloud,store
+com.apple.amsengagementd	icloud,store
+com.apple.amsondevicestoraged	icloud,store
+com.apple.announced	connectivity
+com.apple.ap.adprivacyd	telemetry
+com.apple.ap.promotedcontentd	telemetry
+com.apple.appleaccountd	icloud
+com.apple.appleaccounttransparencyd	icloud
+com.apple.appleidsetupd	icloud
+com.apple.appstorecomponentsd	store
+com.apple.appstored	store
+com.apple.apsd	store
+com.apple.askpermissiond	family
+com.apple.asktod	family
+com.apple.assetsd	photos
+com.apple.assetsd.nebulad	photos
+com.apple.assetsubscriptiond	store
+com.apple.assistant_cdmd	siri
+com.apple.assistant_service	siri
+com.apple.avatarsd	connectivity
+com.apple.bird	icloud
+com.apple.businessservicesd	other
+com.apple.calaccessd	pim
+com.apple.carkitd	connectivity
+com.apple.cdpd	icloud
+com.apple.chronod	widgets
+com.apple.ckdiscretionaryd	icloud
+com.apple.cloudd	icloud
+com.apple.cloudphotod	icloud
+com.apple.cloudsettingssyncagent	icloud
+com.apple.communicationtrustd	icloud
+com.apple.companiond	connectivity
+com.apple.contacts.postersyncd	pim
+com.apple.contactsd	pim
+com.apple.coreidvd	other
+com.apple.corespeechd	siri
+com.apple.corespotlightservice	search
+com.apple.countryd	other
+com.apple.dataaccess.dataaccessd	pim
+com.apple.deviceaccessd	other
+com.apple.devicecheckd	telemetry
+com.apple.diagnosticextensionsd	telemetry
+com.apple.email.maild	pim
+com.apple.exchangesyncd	pim
+com.apple.facetimemessagestored	messaging
+com.apple.familycircled	family
+com.apple.familynotification	family
+com.apple.feedbackd	telemetry
+com.apple.financed	store,other
+com.apple.findmy.findmylocated	connectivity
+com.apple.finhealthd	health
+com.apple.fitcore	health
+com.apple.fitcore.session	health
+com.apple.fitnesscoachingd	health
+com.apple.fitnessintelligenced	health
+com.apple.followupd	telemetry
+com.apple.gamesaved	apps
+com.apple.generativeexperiencesd	siri
+com.apple.geoanalyticsd	telemetry
+com.apple.healthappd	health
+com.apple.healthcontentd	health
+com.apple.healthd	health
+com.apple.healtheventsd	health
+com.apple.healthrecordsd	health
+com.apple.homed	health
+com.apple.homeeventsd	health
+com.apple.icloudmailagent	icloud
+com.apple.icloudsubscriptionoptimizerd	icloud
+com.apple.identityservicesd	messaging
+com.apple.ids_simd	messaging
+com.apple.imautomatichistorydeletionagent	messaging
+com.apple.imcore.imtransferagent	messaging
+com.apple.imdpersistence.IMDPersistenceAgent	messaging
+com.apple.ind	other
+com.apple.intelligencecontextd	siri
+com.apple.intelligenceflowd	siri
+com.apple.intelligenceplatformd	siri
+com.apple.intelligencetasksd	siri
+com.apple.itunescloudd	store
+com.apple.itunesstored	store
+com.apple.jetpackassetd	apps
+com.apple.knowledgeconstructiond	siri
+com.apple.linkd	widgets,other
+com.apple.liveactivitiesd	widgets
+com.apple.managedassetsd	mdm
+com.apple.managedconfiguration.passcodenagd	other
+com.apple.maps.destinationd	apps
+com.apple.mediaanalysisd	photos
+com.apple.mediaanalysisd.service	photos
+com.apple.medialibraryd	photos
+com.apple.mediastream.mstreamd	photos
+com.apple.merchantd	other
+com.apple.mlhostd	siri
+com.apple.mlruntimed	siri
+com.apple.mobileassetd	other
+com.apple.modelcatalogd	siri
+com.apple.modelmanagerd	siri
+com.apple.musicd	store
+com.apple.naturallanguaged	siri
+com.apple.navd	widgets,connectivity
+com.apple.newsd	apps
+com.apple.parsec-fbf	siri
+com.apple.parsecd	siri
+com.apple.passd	store,other
+com.apple.peopled	pim
+com.apple.photoanalysisd	photos
+com.apple.photosface	photos
+com.apple.proactiveeventtrackerd	siri
+com.apple.protectedcloudstorage.protectedcloudkeysyncing	icloud
+com.apple.purplebuddy.budd	telemetry
+com.apple.rapportd	connectivity
+com.apple.remindd	pim
+com.apple.remotemanagementd	mdm
+com.apple.replicatord	other
+com.apple.rtcreportingd	telemetry
+com.apple.safarifetcherd	web
+com.apple.searchd	search
+com.apple.searchtoold	search
+com.apple.securityuploadd	telemetry
+com.apple.siri.acousticsignature	siri
+com.apple.siri.context.service	siri
+com.apple.siriactionsd	siri
+com.apple.siriinferenced	siri
+com.apple.siriknowledged	siri
+com.apple.sirittsd	siri
+com.apple.sociallayerd	connectivity
+com.apple.sosd	icloud
+com.apple.speechmodeltrainingd	siri
+com.apple.spotlightknowledged	search
+com.apple.spotlightknowledged.updater	search
+com.apple.stickersd	connectivity
+com.apple.storagedatad	other
+com.apple.storekitd	store
+com.apple.suggestd	siri
+com.apple.swcd	web
+com.apple.syncdefaultsd	icloud
+com.apple.telephonyutilities.callservicesd	messaging
+com.apple.textunderstandingd	siri
+com.apple.tipsd	apps
+com.apple.triald	telemetry
+com.apple.tvremoted	connectivity
+com.apple.videosubscriptionsd	store
+com.apple.voicebankingd	siri
+com.apple.voiced	siri
+com.apple.wcd	connectivity
+com.apple.weatherd	apps
+com.apple.webkit.adattributiond	web
+com.apple.webkit.webpushd	web
+com.apple.webprivacyd	web

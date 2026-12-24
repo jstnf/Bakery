@@ -14,7 +14,7 @@ check() {  # $1 = description, $2 = 0/1 (pass if $2 -eq 0)
 }
 
 teardown() {
-  xcrun simctl --set "$SET" shutdown all 2>/dev/null || true
+  "$FARM_BIN" down >/dev/null 2>&1 || true
   xcrun simctl --set "$SET" delete all 2>/dev/null || true
   rm -rf "$SET"
 }

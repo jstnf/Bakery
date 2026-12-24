@@ -18,7 +18,7 @@ check() {  # $1 = description, $2 = 0/1 (pass if $2 -eq 0)
 
 teardown() {
   for s in "$SRC_SET" "$DST_SET"; do
-    xcrun simctl --set "$s" shutdown all 2>/dev/null || true
+    FARM=$(basename "$s") "$FARM_BIN" down >/dev/null 2>&1 || true
     xcrun simctl --set "$s" delete all 2>/dev/null || true
     rm -rf "$s"
   done

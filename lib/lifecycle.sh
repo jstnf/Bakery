@@ -1,5 +1,5 @@
 # lifecycle.sh — farm and device lifecycle commands (status, farms, add, rm,
-# clean, up, down, reset, serve, udid). Sourced by bin/farm.
+# clean, up, boot, down, reset, serve, udid). Sourced by bin/farm.
 
 cmd_status() {
   local ver; ver=$(baguette --version)
@@ -14,7 +14,7 @@ cmd_status() {
           '{farm:$farm, baguette:$baguette, deviceSet:$set, devices:.}'
   else
     echo "farm '$FARM' — baguette $ver — set: $FARM_SET"
-    printf '%-12s %-10s %-22s %-38s %-10s %s\n' INSTANCE TIER NAME UDID STATE TAGS
+    printf '%-12s %-10s %-22s %-38s %-10s %-8s %s\n' INSTANCE TIER NAME UDID STATE SLIM TAGS
     for inst in $(standing_present); do print_device_row "$inst" standing; done
     while IFS= read -r inst; do
       if [ -n "$inst" ]; then print_device_row "$inst" ephemeral; fi
@@ -65,30 +65,17 @@ cmd_add() {
     echo "farm: warning — standing matrix not created in farm '$FARM' (run 'farm up'); is FARM='$FARM' the farm you meant?" >&2
   fi
 
-  # Serialize concurrent `farm add`s in this farm: the scan-for-next-slot +
-  # simctl create + boot sequence below is not atomic, and two racing adds
-  # could both land on the same "-k" slot and end up driving one device.
-  local lock="$FARM_SET/.add.lock" tries=0
-  until mkdir "$lock" 2>/dev/null; do
-    tries=$((tries + 1))
-    if [ "$tries" -ge 60 ]; then
-      echo "farm: timed out waiting for the add-lock at $lock — if no 'farm" >&2
-      echo "      add' is actually running in farm '$FARM', clear it with:" >&2
-      echo "      rmdir '$lock'" >&2
-      exit 3
-    fi
-    sleep 0.5
-  done
-  trap 'rmdir "$FARM_SET/.add.lock" 2>/dev/null' EXIT
-
   local i k inst u
   for i in $(seq 1 "$n"); do
+    # The free slot is looked up and filled in one turn, so that two adds never
+    # land on the same one.
+    turn_take "adding a $role to farm '$FARM'"
     k=2
     while [ -n "$(udid_for "$role-$k")" ]; do k=$((k + 1)); done
     inst="$role-$k"
-    u=$(simctl create "$(name_for "$inst")" "$(devicetype_for "$role")" "$(runtime_for "$role")")
-    echo "created $inst → $u" >&2
-    baguette boot --udid "$u" --device-set "$FARM_SET" >&2
+    u=$(create_in_turn "$inst") || { echo "farm: could not create $inst" >&2; exit 1; }
+    turn_give
+    boot_device "$FARM_SET" "$u" "$(name_for "$inst")"
     if [ "$json" -eq 1 ]; then
       jq -nc --arg inst "$inst" --arg role "$role" --arg name "$(name_for "$inst")" \
         --arg udid "$u" --arg state "$(state_for "$inst")" \
@@ -125,9 +112,9 @@ cmd_rm() {
     fi
     u=$(udid_for "$inst")
     [ -n "$u" ] || { echo "farm: no device '$inst' in farm '$FARM'" >&2; exit 1; }
-    simctl shutdown "$u" 2>/dev/null || true
+    shutdown_device "$FARM_SET" "$u" "$(name_for "$inst")"
     simctl delete "$u"
-    tags_delete "$u"
+    tags_delete "$u"; slim_forget "$FARM_SET" "$u"
     echo "deleted $inst ($u)" >&2
   done
 }
@@ -138,9 +125,9 @@ cmd_clean() {
   while IFS=$'\t' read -r name udid; do
     [ -n "$name" ] || continue
     is_standing "$(instance_of "$name")" && continue
-    simctl shutdown "$udid" 2>/dev/null || true
+    shutdown_device "$FARM_SET" "$udid" "$name"
     simctl delete "$udid"
-    tags_delete "$udid"
+    tags_delete "$udid"; slim_forget "$FARM_SET" "$udid"
     echo "cleaned $name ($udid)" >&2
     count=$((count + 1))
   done < <(all_devices_tsv)
@@ -167,10 +154,7 @@ cmd_up() {   # [opt-in role…] — e.g. `farm up duo` also creates <farm>-duo
   for role in "${roles[@]}"; do
     local u; u=$(ensure_created "$role")
     [ -n "$u" ] || { echo "farm: failed to create $role" >&2; exit 1; }
-    if [ "$(state_for "$role")" != "Booted" ]; then
-      echo "booting $role (headless)…" >&2
-      baguette boot --udid "$u" --device-set "$FARM_SET" >&2
-    fi
+    boot_device "$FARM_SET" "$u" "$(name_for "$role")"
   done
   if baguette lifetime 2>/dev/null | grep -q "shuts the device down"; then
     echo "note: Simulator.app lifetime would shut devices down on quit;" >&2
@@ -179,20 +163,46 @@ cmd_up() {   # [opt-in role…] — e.g. `farm up duo` also creates <farm>-duo
   cmd_status
 }
 
+cmd_boot() {   # boots only what it is given; creates a missing standing device
+  [ $# -ge 1 ] || { echo "usage: farm boot <target…>" >&2; exit 1; }
+  local t inst u insts=()
+  # Every target is checked before anything is created or booted.
+  for t in "$@"; do
+    inst=$(instance_of "$t")
+    require_instance "$inst"
+    is_standing "$inst" || resolve_or_die "$inst" >/dev/null
+    insts+=("$inst")
+  done
+  mkdir -p "$FARM_SET"
+  for inst in "${insts[@]}"; do
+    u=$(ensure_created "$inst")
+    [ -n "$u" ] || { echo "farm: failed to create $inst" >&2; exit 1; }
+    boot_device "$FARM_SET" "$u" "$(name_for "$inst")"
+    echo "$u"
+  done
+}
+
+shutdown_all() {   # one device at a time
+  local name udid
+  while IFS=$'\t' read -r name udid; do
+    if [ -n "$name" ]; then shutdown_device "$FARM_SET" "$udid" "$name"; fi
+  done < <(all_devices_tsv)
+}
+
 cmd_down() {
   if [ $# -gt 0 ] && ! { [ $# -eq 1 ] && [ "$1" = "--clean" ]; }; then
     echo "usage: farm down [--clean]" >&2; exit 1
   fi
   [ "${1:-}" = "--clean" ] && cmd_clean
-  simctl shutdown all
+  shutdown_all
   echo "farm '$FARM' shut down (standing devices kept)" >&2
 }
 
 cmd_reset() {
   mkdir -p "$FARM_SET"
-  simctl shutdown all 2>/dev/null || true
+  shutdown_all
   simctl delete all
-  rm -rf "$FARM_SET/.tags"
+  rm -rf "$FARM_SET/.tags" "$FARM_SET/.slim"
   echo "farm set emptied" >&2
   for role in "${STANDING[@]}"; do ensure_created "$role" >/dev/null; done
   echo "matrix recreated (not booted — run 'farm up'; opt-in roles such as duo need 'farm up duo')" >&2
