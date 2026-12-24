@@ -26,10 +26,14 @@ reading screens, not on device management.
   began (60 s after a stock one; 5 s and 20 s after a shutdown). A command that
   waits says who has the turn. Boot through `farm` only: a plain `simctl boot`
   or `baguette boot` goes around the queue; for a simulator outside a farm use
-  `farm locked boot -- <command…>`. The queue spaces boots and does not look at
-  the load, so read `uptime` first when builds are running, keep at most two
-  stock simulators booted per session, and shut down what a check no longer
-  needs.
+  `farm locked boot -- <command…>`. Waiting for a low load average by yourself
+  does not replace it: three sessions that each did so booted within seconds of
+  one another when it dropped. Keep at most two stock simulators booted per
+  session, and shut down what a check no longer needs.
+- **iAniList's `tools/snap` may boot for you.** Where it still calls `farm up`
+  (given a role, and at the start of every `pass`), it creates and boots the
+  farm's whole standing set. Boot the devices you want yourself, then give it
+  `SNAP_UDID` with `SNAP_LABEL`; for a `pass`, have every device booted first.
 - **Boot what the check needs, not the whole farm.** `farm boot iphone` creates
   the device if it is missing and boots only that one; `farm up` boots the
   trio, which takes over a minute under the queue. If your tool call times out
@@ -111,7 +115,7 @@ simslim, is `bin/farm-slim-labels.tsv`). The Share sheet, Game Center's daemon
   `partial` (some of the list), or `pending` (set slim, and the next boot by
   `farm` makes it so). It is read from the file on the Mac.
 - `farm slim status [target…]` asks a booted device itself how many services
-  are off, and counts its processes: about 60 to 80 slim, over 200 stock.
+  are off, and counts its processes: about 60 to 90 slim, over 200 stock.
   `farm` makes the same check after every slim boot and warns when a runtime
   ignored the setting.
 - `farm slim on|off <target>` changes a device from its next boot. Devices
