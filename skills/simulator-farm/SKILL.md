@@ -30,10 +30,9 @@ reading screens, not on device management.
   does not replace it: three sessions that each did so booted within seconds of
   one another when it dropped. Keep at most two stock simulators booted per
   session, and shut down what a check no longer needs.
-- **iAniList's `tools/snap` boots nothing.** It needs `FARM`, and stops when a
-  device it was asked for is not booted, printing the `farm boot` command for
-  it. Boot the devices yourself before a capture, and all of them before a
-  `pass`.
+- **A project's own capture tool may not boot for you.** One that finds its
+  device shut down should stop and say so, because a boot it does by itself
+  goes unseen. Boot the devices it needs with `farm boot` before you call it.
 - **Boot what the check needs, not the whole farm.** `farm boot iphone` creates
   the device if it is missing and boots only that one; `farm up` boots the
   trio, which takes over a minute under the queue. If your tool call times out
