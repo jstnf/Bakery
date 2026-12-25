@@ -88,10 +88,10 @@ existed all along. `type` rejects non-ASCII and dead-key characters; use
 out, wipes state, or reinstalls runs on a copy.
 
 ```
-FARM=glass farm clone iphone            # → glass-iphone-2, keychain included
-FARM=glass farm tag iphone-2 owner=task9
+FARM=work farm clone iphone            # → work-iphone-2, keychain included
+FARM=work farm tag iphone-2 owner=task9
 … run the destructive check on iphone-2 …
-FARM=glass farm rm iphone-2
+FARM=work farm rm iphone-2
 ```
 
 The clone shuts a booted source down for some seconds and re-boots it — expect a brief blip
@@ -100,8 +100,8 @@ if a human is watching that device in `farm serve`.
 **Restoring an auth-dead standing device from another farm's template:**
 
 ```
-FARM=glass  farm rm --standing iphone
-FARM=bakery farm clone iphone --as iphone --to glass
+FARM=work   farm rm --standing iphone
+FARM=bakery farm clone iphone --as iphone --to work
 ```
 
 Orchestrator-only. `farm clone` never deletes anything, so freeing the slot is
@@ -192,13 +192,13 @@ number in the tree: 0.6.0 adds `.screen.target.pixelSize` in pixels.
 ## Choosing verification fixtures
 
 **Pick fixtures by PROPERTY at run time, never by hardcoded ID.** Live data
-drifts under you: inside 48 hours of one plan being written, Chainsaw Man went
-FINISHED (215+ → 232 chapters), Frieren finished airing, and Cowboy Bebop's
-display title shortened below the 3-line threshold a test depended on. Three
+drifts under you: inside 48 hours of one plan being written, one item changed
+status, a second stopped being current, and a third's display title shortened
+below the 3-line threshold a test depended on. Three
 fixture IDs, three drifts, each costing an agent a discovery loop.
 
-Write the brief as "a currently-airing title", "a finished title with a title
-long enough to wrap to 3 lines" — then find one through Discover or Search at
+Write the brief as "a currently active item", "a finished item with a title
+long enough to wrap to 3 lines" — then find one through the app's own search at
 the start of the pass and report which one you used. The property is the
 requirement; the ID is an implementation detail with an expiry date.
 

@@ -1,18 +1,17 @@
-# Simulator-farm / Bakery feedback — media-page redesign branch
+# Simulator-farm / Bakery feedback — page redesign branch
 
-Handoff from the media-page redesign session (2026-08-22 → 2026-08-24, FARM=media,
-worktree `.claude/worktrees/media-page`). Every item below was hit while driving
+Handoff from an app's page redesign session (2026-08-22 → 2026-08-24, on a named farm
+of its own). Every item below was hit while driving
 the named farm through Tasks 8–20 of the plan plus the follow-up fix waves.
-Sources: the SDD ledger (`.superpowers/sdd/2026-08-22-media-page-redesign/progress.md`)
+Sources: that project's SDD ledger
 and the per-task reports beside it.
 
 ## Biggest cost: auth is a session-long wall
 
-1. **No AniList session on a fresh farm blocked ~a third of all visual
+1. **No signed-in session on a fresh farm blocked ~a third of all visual
    verification.** Ten of thirty final-matrix rows landed PENDING-SIGNIN, and
-   every task from 8 onward deferred its signed-in checks (TrackBar entry
-   states, dock, status menu, quick score, sheet Add/Remove/undo, My Lists
-   reflection, share-card entry caption). The human sign-in request via
+   every task from 8 onward deferred its signed-in checks (every
+   control and sheet that needs an account). The human sign-in request via
    `farm serve` was outstanding for the whole branch.
    - Suggestion: make sign-in a first-class farm affordance — `farm status`
      should report per-device app-session state (even heuristically, e.g. via a
@@ -30,7 +29,7 @@ and the per-task reports beside it.
 ## Tooling gaps found while driving
 
 3. **`farm tap`'s a11y-diff gate can't see some SwiftUI controls.** The
-   floating search FAB and the media page's back/search overlay are absent
+   floating search FAB and a detail page's back/search overlay are absent
    from the accessibility tree, so the a11y-diff heuristic reports the tap as
    unconfirmed even when it landed. Workaround used: plain coordinate
    `baguette tap` + screenshot round-trip. Suggestion: let `farm tap` take a
@@ -90,14 +89,14 @@ and the per-task reports beside it.
 
 ## Verification-fixture drift
 
-12. **Live AniList data drifted inside 48 hours of the plan being written.**
-    Chainsaw Man went FINISHED (215+ → 232 chapters), Frieren finished airing,
-    Cowboy Bebop's display title shortened below the 3-line test threshold —
+12. **Live service data drifted inside 48 hours of the plan being written.**
+    One item changed status, a second stopped being current,
+    a third's display title shortened below the 3-line test threshold —
     three fixture IDs, three drifts, each costing an agent a discovery loop
     before substituting a live fixture. Suggestion: the farm skill (or a
     companion note) should recommend choosing fixtures at run time by
-    property ("a currently-airing title", "a long-titled finished title" via
-    Discover/Search) rather than by hardcoded ID, and say explicitly that
+    property ("a currently active item", "a long-titled finished item" via
+    the app's own search) rather than by hardcoded ID, and say explicitly that
     briefs should encode the property, not the ID.
 
 ## What worked well (keep)

@@ -4,10 +4,10 @@ Design date: 2026-08-24.
 
 Source: two session handoff documents, both written by sessions that drove
 named farms for multiple days —
-`2026-08-24-simulator-farm-feedback.md` (iAniList "Glass Islands" header
-session, `FARM=glass`, ~15 subagents) and
-`2026-08-24-simulator-farm-feedback-handoff.md` (media-page redesign branch,
-`FARM=media`, Tasks 8–20). Twenty raw items dedupe into the four themes below.
+`2026-08-24-simulator-farm-feedback.md` (an app's header redesign
+session, `FARM=work`, ~15 subagents) and
+`2026-08-24-simulator-farm-feedback-handoff.md` (the same app's page redesign
+branch, on a second farm, Tasks 8–20). Twenty raw items dedupe into the four themes below.
 
 Every mechanism this spec relies on was probed on a throwaway device set before
 being specced. The load-bearing results are restated inline below; §9 lands
@@ -20,10 +20,10 @@ The farm can create and drive devices, but it cannot **preserve or move device
 state**, and it cannot **observe anything faster than a round trip**. Both
 sessions paid heavily for those two gaps:
 
-- A sign-out regression test signed the standing `glass-iphone` out of AniList.
+- A sign-out regression test signed the standing `work-iphone` out of the app's service.
   Re-auth is a Cloudflare-gated web form, so no agent could restore it; the
   device stayed auth-dead for the rest of the session.
-- On the media branch, no farm device was ever signed in. Ten of thirty
+- On the page redesign branch, no farm device was ever signed in. Ten of thirty
   final-matrix rows shipped PENDING-SIGNIN and every task from 8 onward
   deferred its signed-in checks, for the whole branch.
 - A ~300 ms popover morph could not be captured: a tap and a screenshot are
@@ -74,7 +74,7 @@ documentation rather than code.
    `farm launch` are already `simctl` wrappers, so the skill's "no raw simctl"
    rule never forbade them — the agent's hesitation was caused by our wording.
 
-Note for §8: `farm` is **not** on `PATH`. The handoff documents' `FARM=glass
+Note for §8: `farm` is **not** on `PATH`. The handoff documents' `FARM=work
 farm up` is shorthand for the absolute path `/Users/justin/dev/ios/Bakery/bin/farm`.
 
 ## Non-goals
@@ -139,8 +139,8 @@ is no override flag. `farm clone` never deletes a device.
 free the slot, then clone into it.
 
 ```
-FARM=glass farm rm --standing iphone        # destroys glass-iphone
-FARM=bakery farm clone iphone --as iphone --to glass
+FARM=work farm rm --standing iphone        # destroys work-iphone
+FARM=bakery farm clone iphone --as iphone --to work
 ```
 
 `farm rm` refuses standing devices today, and `farm reset` — the only current
@@ -226,7 +226,7 @@ Motion option, which is why this one needs the backdoor.
 `farm reset-ui` restores light appearance, `large` content size, contrast off,
 and Reduce Motion off; with `--terminate <bundle-id>` it also terminates the
 app. This makes the clean-handoff contract mechanical instead of trust-based —
-every agent on the media branch had to remember all four by hand and assert
+every agent on the page redesign branch had to remember all four by hand and assert
 them in prose.
 
 All four settings propagate to a running app without a relaunch (verified for
@@ -274,7 +274,7 @@ offsets are relative to the recording start.
 produced and `--frames` reports clearly that extraction was skipped.
 
 **Lock discipline.** `simctl io recordVideo` takes a host-level lock that is
-not farm-scoped — the media branch hit "Host recording already in progress"
+not farm-scoped — the page redesign branch hit "Host recording already in progress"
 with no discoverable orphan, and the agent correctly refused to force-clear a
 lock that might have belonged to another session. The wrapper makes that
 judgment mechanical:
@@ -296,8 +296,8 @@ farm tap <target> <x> <y> [--verify a11y|screenshot|none] [--retries N] [--durat
 - **`a11y`** (default) — today's behavior, unchanged: snapshot the tree, tap,
   re-snapshot, diff, retry silent drops.
 - **`screenshot`** — capture pre/post at `--scale 4` and compare. This is for
-  controls absent from the accessibility tree (the media branch's floating
-  search FAB and the media page's back/search overlay were both invisible to
+  controls absent from the accessibility tree (the page redesign branch's floating
+  search FAB and a detail page's back/search overlay were both invisible to
   the a11y diff, so a landed tap reported as unconfirmed). It is also ~6×
   faster: two 300 ms screenshots against two 1.8 s `describe-ui` calls.
 - **`none`** — tap and ack only. For callers doing their own verification.
@@ -389,7 +389,7 @@ path (spike 6).
   under-prove motion claims — pair it with `farm record` (§6) or the
   `inspecting-ios-simulator-animations` skill.
 - Choosing verification fixtures **by property at run time** ("a currently
-  airing title", "a long-titled finished title") rather than by hardcoded ID.
+  active item", "a long-titled finished item") rather than by hardcoded ID.
   Three fixture IDs drifted inside 48 hours of a plan being written, each
   costing an agent a discovery loop. Briefs should encode the property.
 - Environmental limits, stated as limits rather than bugs: WKWebView media

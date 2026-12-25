@@ -33,13 +33,13 @@ udid=$("$FARM_BIN" udid small-2)
 check "untagged device reads {}" $?
 
 # 2. set two tags
-"$FARM_BIN" tag small-2 authed=anilist owner=agent3 >/dev/null
-"$FARM_BIN" tag small-2 | jq -e '.authed == "anilist" and .owner == "agent3"' >/dev/null
+"$FARM_BIN" tag small-2 authed=example owner=agent3 >/dev/null
+"$FARM_BIN" tag small-2 | jq -e '.authed == "example" and .owner == "agent3"' >/dev/null
 check "two tags set and read back" $?
 
 # 3. tags land in status --json
 "$FARM_BIN" status --json | jq -e \
-  '[.devices[] | select(.instance=="small-2") | .tags.authed] == ["anilist"]' >/dev/null
+  '[.devices[] | select(.instance=="small-2") | .tags.authed] == ["example"]' >/dev/null
 check "status --json carries tags" $?
 
 # 4. untagged standing devices report {} not null
@@ -51,7 +51,7 @@ check "untagged devices report {} in json" $?
 "$FARM_BIN" tag small-2 --rm owner >/dev/null
 "$FARM_BIN" tag small-2 | jq -e 'has("owner") | not' >/dev/null
 check "--rm removes the key" $?
-"$FARM_BIN" tag small-2 | jq -e '.authed == "anilist"' >/dev/null
+"$FARM_BIN" tag small-2 | jq -e '.authed == "example"' >/dev/null
 check "--rm leaves other keys intact" $?
 
 # 6. values with spaces and '=' survive the round trip

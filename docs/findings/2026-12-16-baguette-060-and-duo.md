@@ -3,8 +3,8 @@
 2026-12-16. Xcode 27.2, runtime iOS 27.2 (24B91016s,
 `com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4`). baguette 0.6.0
 run from its Homebrew bottle, extracted into a scratch folder and put first
-on `PATH`. The installed 0.1.85 was not touched. Requested by the iAniList
-layout session (`ianilist-55`).
+on `PATH`. The installed 0.1.85 was not touched. Requested by an app's
+layout session.
 
 ## Task 1: upstream's Duo claims, checked one by one
 
@@ -22,7 +22,7 @@ a state change (screen pushed, page changed), not by the `{"ok":true}` ack.
 | Swipe on the outer display | PASS | A 300 pt horizontal swipe on bare wallpaper paged the home screen. A swipe starting on the dock column did nothing, as expected. |
 | Typing on the outer display | PASS | Spotlight's field read `bakery` after `type`. Typing on the inner display was not tested. |
 | Screenshot, outer | PASS | 1398x2034, upright, not black. |
-| Screenshot, inner | PASS* | 2007x2853. *It is the raw panel buffer: in the natural posture the UI is drawn sideways in it. `simctl io … --display=3` returns the same panel upright (dossier). |
+| Screenshot, inner | PASS* | 2007x2853. *It is the raw panel buffer: in the natural posture the UI is drawn sideways in it. `simctl io … --display=3` returns the same panel upright (from the app's own notes). |
 | `describe-ui` on the outer display | PASS | Frames are true 466x678 pt. New `.screen` `{width, height, orientation, target:{litPanel, screenId, pixelSize}}`. |
 | `describe-ui` on the inner display | PASS* | Child frames are in the panel's 669x951 grid and match screenshot px ÷ 3. The 0.1.85 ×0.6966 +7.8 distortion is gone. *The root `.frame` reads `951x669@0,282` in the natural posture, which is not tap space; use `.screen`. |
 | `orientation` on the Duo | PASS, names offset | It rotates the inner panel's UI, but unfolded the names are one step off: `portrait` → landscape-left UI, `landscape-right` → portrait, `portrait-upside-down` → landscape-right, `landscape-left` → portrait-upside-down. Held tall = `landscape-right`: root 669x951@0,0, safe area at top, taps land. |
@@ -89,7 +89,7 @@ back to `.frame` for older baguette. Tests: `lib-smoke` (26),
 - `tests/duo-smoke.sh`: fold to each state; check posture, points and
   pixels; a11y and screenshot taps in each; the edge refusal.
 
-## Still needed from iAniList's hand-built tools
+## Still needed from hand-built tools
 
 - `duofold`: **no longer needed.** `baguette hinge --pose` (wrapped as
   `farm fold`) folds and unfolds headlessly, ~5 s including the wait.
@@ -104,11 +104,10 @@ refuses farm taps rather than misrouting them.
 
 - `farm record` on the Duo: which panel `simctl io recordVideo` captures.
 - Typing on the inner display.
-- iAniList `tools/snap verify` against 0.6.0. It builds and writes into the
-  `layout-phase-0` worktree, which another session is editing, so it was
-  not run. snap reads baguette only by grepping describe-ui for the string
+- An app's own snapshot tool against 0.6.0. It builds and writes into a
+  worktree that another session is editing, so it was not run. It reads baguette only by grepping describe-ui for the string
   `snapshot-ready`. The tree's labels and identifiers carry through 0.6.0
-  unchanged, so it should survive, but that was not checked against snap.
+  unchanged, so it should survive, but that was not checked against that tool.
 - Rotation on the trio at 0.6.0. The probe used Settings, which is
   portrait-only on iPhone, so it showed nothing. The skill's rotation
   warning stands.

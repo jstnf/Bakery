@@ -140,9 +140,9 @@ simslim, is `bin/farm-slim-labels.tsv`). The Share sheet, Game Center's daemon
 A farm boots pristine: no session, no onboarding completed. Some apps gate
 sign-in behind a Cloudflare-checked, human-only web form — no agent can
 complete it. Two sessions paid for this the hard way: one sign-out
-regression test destroyed the standing `glass-iphone`'s login for the rest
-of that session (re-auth was never regained), and a fresh `media` farm
-shipped ten of thirty final-matrix rows as PENDING-SIGNIN because nothing on
+regression test destroyed one standing iPhone's login for the rest
+of that session (re-auth was never regained), and another
+session's fresh farm shipped ten of thirty final-matrix rows as PENDING-SIGNIN because nothing on
 it was ever signed in. Treat authenticated state as scarce, not
 reproducible:
 
@@ -159,11 +159,11 @@ reproducible:
   cloned device is an ephemeral by default (unless `--as` names a standing
   role) and carries the same `farm rm` cleanup contract as `farm add`.
 - **Record what a device holds, so agents can read it instead of
-  discovering it.** `farm tag <target> authed=anilist` (or `owner=`, `dead=`,
+  discovering it.** `farm tag <target> authed=<service>` (or `owner=`, `dead=`,
   any `k=v`) shows up in `farm status --json` → `.devices[].tags` and in
   `farm status`'s TAGS column. An agent then learns its device is signed in
   without launching the app and navigating to a profile screen — the exact
-  round trip that cost the `media` session a full app-drive per check just
+  round trip that cost one session a full app-drive per check just
   to answer "are we blocked?". `farm tag <target>` with no `k=v` reads the
   current tags; `--rm <key>` clears one. Tags are keyed by UDID, so a clone
   does not inherit a reused name's old meaning — copy them forward

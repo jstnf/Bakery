@@ -1,18 +1,16 @@
-# Simulator-farm / Bakery feedback — glass-islands session (2026-08-21 → 08-24)
+# Simulator-farm / Bakery feedback — header redesign session (2026-08-21 → 08-24)
 
-Handoff from the iAniList "Glass Islands" header session (Claude Code session
-`014YxEWAKs7NW6Y8jGMXQ2Dh`). The session drove the farm through ~15 subagents
+Handoff from an app's header redesign session. The session drove the farm through ~15 subagents
 across two farm generations: the legacy `BaguetteFarm` device set (first half)
-and a dedicated named farm `glass` created mid-session when the skill was
+and a dedicated named farm `work` created mid-session when the skill was
 rewritten. Every item below comes from something an agent actually hit;
-evidence lives in the session's SDD reports under the worktree's
-`.superpowers/sdd/2026-08-21-my-lists-glass-islands-header/`.
+evidence lives in that session's SDD reports, in the app's repository.
 
 ## What worked well (keep these)
 
 - **Named farms fixed the collision problem outright.** The session was paused
   once because another session was using the shared farm; after the rewrite,
-  `FARM=glass farm up` gave an isolated trio in one command and the two
+  `FARM=work farm up` gave an isolated trio in one command and the two
   sessions never touched again. The farm-prefixed device names + explicit
   device set made the memory-vs-reality confusion (stale `BaguetteFarm`
   UDIDs in project memory) easy to detect.
@@ -31,10 +29,10 @@ evidence lives in the session's SDD reports under the worktree's
 
 ### 1. Destroying login state on a standing device is unrecoverable by agents
 The single most expensive incident: a sign-out regression test (Task 9)
-necessarily signed the standing `glass-iphone` out of AniList. Re-auth is a
+necessarily signed the standing `work-iphone` out of the app's service. Re-auth is a
 Cloudflare-gated email/password web form, so no agent can restore it —
 the device stayed auth-dead for the rest of the session and every later
-signed-in check had to reroute to `glass-small` (which happened to still be
+signed-in check had to reroute to `work-small` (which happened to still be
 authed). The skill/CLI should make this a first-class pattern:
 - **Recommendation (cheap):** add a driving rule + recipe: *"Any check that
   destroys app auth/state runs on an ephemeral burst device (`farm add`),
@@ -48,11 +46,11 @@ authed). The skill/CLI should make this a first-class pattern:
   from an authed template would eliminate that too.
 
 ### 2. Fresh farms boot into first-run app state with no seeding story
-`FARM=glass farm up` produced three pristine devices: the app showed
+`FARM=work farm up` produced three pristine devices: the app showed
 onboarding and no session on all of them. The human had to complete
 onboarding + login on two devices by hand. The cfprefsd recipe (terminate →
 `defaults write` → relaunch) covered *preference* seeding well (used
-successfully for `experiments.statusDock`), but there is no equivalent for
+successfully for an experiment flag), but there is no equivalent for
 auth/keychain. Same fix-shape as item 1: clone-from-template, or a
 `farm seed <role> --from-container <path>` primitive.
 
@@ -127,7 +125,7 @@ nothing. `references/recipes.md` covers taps/drags/prefs; a short
   guaranteed terminated-after-install semantics, "install then launch" would
   be deterministic and one line of every prompt could go away.
 - Positive: the "prove the coordinates live first before a no-op check" rule
-  prevented at least one false PASS this session (dock-hidden-on-Discover
+  prevented at least one false PASS this session (a control-is-hidden
   check was preceded by a proven tap on the same coordinates).
 
 ## Suggested priority

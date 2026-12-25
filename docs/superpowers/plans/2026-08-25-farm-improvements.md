@@ -216,7 +216,7 @@ its own lib/ through a symlink, since ~/.claude/skills/simulator-farm is one."
 
 ### Task 2: `farm tag` — device state annotations
 
-Tags are how an agent learns "this device has a live AniList session" without launching the app and navigating to a Profile tab. Storage primitives live in `lib/common.sh` (because `status` renders them); the command lives in `lib/state.sh`.
+Tags are how an agent learns "this device has a live signed-in session" without launching the app and navigating to a profile screen. Storage primitives live in `lib/common.sh` (because `status` renders them); the command lives in `lib/state.sh`.
 
 **Files:**
 - Create: `lib/state.sh`, `tests/tag-smoke.sh`
@@ -432,13 +432,13 @@ udid=$("$FARM_BIN" udid small-2)
 check "untagged device reads {}" $?
 
 # 2. set two tags
-"$FARM_BIN" tag small-2 authed=anilist owner=agent3 >/dev/null
-"$FARM_BIN" tag small-2 | jq -e '.authed == "anilist" and .owner == "agent3"' >/dev/null
+"$FARM_BIN" tag small-2 authed=example owner=agent3 >/dev/null
+"$FARM_BIN" tag small-2 | jq -e '.authed == "example" and .owner == "agent3"' >/dev/null
 check "two tags set and read back" $?
 
 # 3. tags land in status --json
 "$FARM_BIN" status --json | jq -e \
-  '[.devices[] | select(.instance=="small-2") | .tags.authed] == ["anilist"]' >/dev/null
+  '[.devices[] | select(.instance=="small-2") | .tags.authed] == ["example"]' >/dev/null
 check "status --json carries tags" $?
 
 # 4. untagged standing devices report {} not null
@@ -450,7 +450,7 @@ check "untagged devices report {} in json" $?
 "$FARM_BIN" tag small-2 --rm owner >/dev/null
 "$FARM_BIN" tag small-2 | jq -e 'has("owner") | not' >/dev/null
 check "--rm removes the key" $?
-"$FARM_BIN" tag small-2 | jq -e '.authed == "anilist"' >/dev/null
+"$FARM_BIN" tag small-2 | jq -e '.authed == "example"' >/dev/null
 check "--rm leaves other keys intact" $?
 
 # 6. values with spaces and '=' survive the round trip
@@ -497,7 +497,7 @@ column in the table. Keyed by UDID so a clone copies state explicitly.
 
 This replaces the launch-the-app-and-check round trip agents were paying to
 learn whether their device had a live session: whoever provisions the device
-records the fact once (authed=anilist), and every agent reads it from the JSON
+records the fact once (authed=example), and every agent reads it from the JSON
 it already parses for UDIDs."
 ```
 
@@ -1155,10 +1155,10 @@ existed all along. `type` rejects non-ASCII and dead-key characters; use
 out, wipes state, or reinstalls runs on a copy.
 
 ```
-FARM=glass farm clone iphone            # → glass-iphone-2, keychain included
-FARM=glass farm tag iphone-2 owner=task9
+FARM=work farm clone iphone            # → work-iphone-2, keychain included
+FARM=work farm tag iphone-2 owner=task9
 … run the destructive check on iphone-2 …
-FARM=glass farm rm iphone-2
+FARM=work farm rm iphone-2
 ```
 
 The clone shuts the source down for ~3s and re-boots it — expect a brief blip
@@ -1167,8 +1167,8 @@ if a human is watching that device in `farm serve`.
 **Restoring an auth-dead standing device from another farm's template:**
 
 ```
-FARM=glass  farm rm --standing iphone
-FARM=bakery farm clone iphone --as iphone --to glass
+FARM=work   farm rm --standing iphone
+FARM=bakery farm clone iphone --as iphone --to work
 ```
 
 Orchestrator-only. `farm clone` never deletes anything, so freeing the slot is
@@ -1193,13 +1193,13 @@ Append a new section to `recipes.md`:
 ## Choosing verification fixtures
 
 **Pick fixtures by PROPERTY at run time, never by hardcoded ID.** Live data
-drifts under you: inside 48 hours of one plan being written, Chainsaw Man went
-FINISHED (215+ → 232 chapters), Frieren finished airing, and Cowboy Bebop's
-display title shortened below the 3-line threshold a test depended on. Three
+drifts under you: inside 48 hours of one plan being written, one item changed
+status, a second stopped being current, and a third's display title shortened
+below the 3-line threshold a test depended on. Three
 fixture IDs, three drifts, each costing an agent a discovery loop.
 
-Write the brief as "a currently-airing title", "a finished title with a title
-long enough to wrap to 3 lines" — then find one through Discover or Search at
+Write the brief as "a currently active item", "a finished item with a title
+long enough to wrap to 3 lines" — then find one through the app's own search at
 the start of the pass and report which one you used. The property is the
 requirement; the ID is an implementation detail with an expiry date.
 
@@ -2126,7 +2126,7 @@ git add lib/ bin/farm tests/tap-verify-smoke.sh tests/farm-args-smoke.sh
 git commit -m "feat(farm): farm tap --verify screenshot|none
 
 The a11y-diff gate cannot see some SwiftUI controls — a floating search FAB and
-a media page's back/search overlay were both absent from the tree, so landed
+a detail page's back/search overlay were both absent from the tree, so landed
 taps reported as unconfirmed and agents fell back to raw baguette taps.
 
 --verify screenshot diffs pixels instead, masking the status-bar band so the
@@ -2667,7 +2667,7 @@ So treat authenticated state as a scarce resource:
   with its keychain intact in ~3s, including into another farm
   (`--to <farm>`). A cloned device is an ephemeral by default and carries the
   same cleanup contract as `farm add`.
-- **Record what a device holds.** `farm tag iphone authed=anilist`. It shows up
+- **Record what a device holds.** `farm tag iphone authed=example`. It shows up
   in `farm status --json` as `.devices[].tags`, so an agent learns its device
   is signed in without launching the app and navigating to a profile screen.
   Conventions: `authed=<service>`, `dead=<reason>`, `owner=<agent>`.
@@ -2823,7 +2823,7 @@ After Task 11, the full suite:
 Every one must print `ALL OK`. The opt-in suites create real simulators in
 throwaway farms (`tagsmoke`, `clonesrc`/`clonedst`, `rmssrc`/`rmsdst`,
 `uismoke`, `tapsmoke`, `recsmoke`) and tear them down on exit — none of them
-touch `bakery`, `glass`, or `media`. Confirm with `./bin/farm farms` afterward
+touch `bakery` or any other session's farm. Confirm with `./bin/farm farms` afterward
 that only the real farms remain.
 
 The existing `describe-concurrency-smoke.sh`, `parallel-smoke.sh`,

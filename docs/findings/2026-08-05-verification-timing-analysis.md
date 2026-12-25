@@ -1,6 +1,6 @@
 # Verification process analysis — farm-driven iOS agent runs
 
-Scope: 6 agent transcripts covering Tasks 5–8 of the `my-lists-decks-v2` iteration
+Scope: 6 agent transcripts covering Tasks 5–8 of one app feature's iteration
 (Task 7 is a 3-agent chain: implementer, fix-round-1, bisect/fix). Parsed
 programmatically from the JSONL transcripts — every number below is derived
 from timestamps, tool names, and command/result text in those files, not
@@ -281,7 +281,7 @@ compliance gap, not a tooling gap — cheap to fix.
 
 **(f) Data staging service.** `progress.md` line 4 records the account is
 already "authed with staged library" — list entries are pre-seeded via a
-real AniList account, not built via UI-driving each run. This mitigates
+real service account, not built via UI-driving each run. This mitigates
 most of the staging cost this question anticipates. Scenario-specific
 arrangement (e.g. needing an entry at a particular progress point) still
 costs some navigation/setup taps, but these aren't cleanly separable from
